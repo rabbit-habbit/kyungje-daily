@@ -64,7 +64,7 @@ def test_사진도_같이_돈다(monkeypatch):
     dates = [f"2026-10-{d:02d}" for d in range(1, 15)]
     monkeypatch.setattr(products, "published_dates", lambda: dates)
     imgs = [it["img"] for d in dates
-            for it in products.ladder_items(d) if it["code"] == "mf_wait2"]
+            for it in products.ladder_items(d) if it["code"] == "mf_wait3"]
     assert len(set(imgs)) == 3, "머니프리랩 사진 3종이 다 안 돈다"
 
 
@@ -385,22 +385,22 @@ def test_사다리_순서는_책_탈잉_머프랩(monkeypatch):
     """
     monkeypatch.setattr(products, "published_dates", lambda: ["2026-11-02"])
     codes = [i["code"] for i in products.ladder_items("2026-11-02")]
-    assert codes == ["book", "taling", "mf_wait2"], codes
+    assert codes == ["book", "taling", "mf_wait3"], codes
 
 
-def test_2기_일정과_조건을_지어내지_않는다():
-    """1기 조건을 2기 문구로 옮기면 그 자리에서 날조가 된다.
+def test_다음_기수_일정과_조건을_지어내지_않는다():
+    """앞 기수 조건을 다음 기수 문구로 옮기면 그 자리에서 날조가 된다.
 
-    1기는 "11월 4주"·"보증금 환급"·"평생 열람"이었고 2기는 아직 아무것도
+    1기는 "11월 4주"·"보증금 환급"·"평생 열람"이었고 3기는 아직 아무것도
     정해지지 않았다. 확정된 것만 쓴다.
     """
-    mf = next(t for t in products.TRIGGERS if t["code"] == "mf_wait2")
+    mf = next(t for t in products.TRIGGERS if t["code"] == "mf_wait3")
     text = f"{mf['intro']} {' '.join(mf['facts'])} {mf['cta']} "
     text += " ".join(r["text"] for r in mf["rules"])
     text += " " + " ".join(
-        next(p for p in products.LADDER if p["code"] == "mf_wait2")["desc"])
-    for banned in ("평생 열람", "보증금", "11월", "1기 모집 중", "1기 신청", "원"):
-        assert banned not in text, f"2기 문구에 확정되지 않은 '{banned}'이 들어갔다"
+        next(p for p in products.LADDER if p["code"] == "mf_wait3")["desc"])
+    for banned in ("평생 열람", "보증금", "11월", "2기 모집 중", "2기 신청", "원"):
+        assert banned not in text, f"3기 문구에 확정되지 않은 '{banned}'이 들어갔다"
 
 
 def test_사람_이름을_쓰지_않는다():
@@ -433,3 +433,35 @@ def test_문구_풀_길이가_서로_다르다():
     assert len(set(lens)) == len(lens), f"풀 길이가 겹친다: {lens}"
     # 평일 발행 기준 1년(약 250회)은 넘어야 "같은 화면"이 안 돌아온다.
     assert math.lcm(*lens) >= 250, f"조합이 {math.lcm(*lens)}회마다 반복된다"
+
+
+def test_추적_링크가_go_워커를_거친다():
+    """2026-11-29 교체. 탈잉·머프랩은 go.rabbit-habbit.workers.dev를 거친다.
+
+    목적지 표는 워커에 있으므로 거기서 확인한다. 브리핑 쪽은 /r 리다이렉터를
+    계속 쓴다 - go 링크로 직접 바꾸면 어느 지면·몇 번째 문구가 눌렸는지가
+    사라진다. go의 src=brief로는 "브리핑에서 왔다"까지만 알 수 있다.
+    """
+    worker = (ROOT.parent / "molit-daily" / "proxy-worker" / "worker.js")
+    if not worker.exists():
+        import pytest
+        pytest.skip("워커 저장소가 같은 트리에 없다")
+    js = worker.read_text(encoding="utf-8")
+    assert 'taling: "https://go.rabbit-habbit.workers.dev/taling?src=brief"' in js
+    assert 'mf_wait3: "https://go.rabbit-habbit.workers.dev/pf?src=brief"' in js
+    assert 'mf_sale3: "https://go.rabbit-habbit.workers.dev/mfl?src=brief"' in js
+    # 지난 기수 코드는 목적지를 바꾸지 않는다. 과거 클릭의 뜻이 달라진다.
+    assert 'mf_wait2: "https://pf.kakao.com/_RBZrX/friend"' in js
+    assert 'mf_kakao: "https://pf.kakao.com/_RBZrX/friend"' in js
+    # 책은 예스24 제휴 단축 코드다. 경유를 끼우면 수수료가 0이 된다.
+    assert 'book: "https://link.yes24.com/a/' in js
+
+
+def test_기수가_다른_코드를_섞지_않는다():
+    """무료 알림 클릭과 유료 신청 클릭이 한 코드에 섞이면 전환 시점에
+    "성과가 반토막 났다"가 나온다. 1기 때 데인 자리다."""
+    codes = {p["code"] for p in products.LADDER}
+    codes |= {t["code"] for t in products.TRIGGERS}
+    assert "mf_wait2" not in codes, "지난 기수 코드가 아직 걸려 있다"
+    assert "mf_sale3" not in codes, "모집 전인데 신청 페이지 코드가 걸렸다"
+    assert "mf_wait3" in codes
