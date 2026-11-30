@@ -136,17 +136,20 @@ def test_인사이트_규칙이_프롬프트에_있다():
     assert "끝에서 두 번째 문장을 합니다체로 맺는다" in text
 
 
-def test_프롬프트가_예시_베끼기를_막는다():
-    """2026-11-30 재발행 때 프롬프트 예시 문구가 본문에 그대로 실렸다."""
+def test_프롬프트가_엉뚱한_용어_끌어오기를_막는다():
+    """2026-11-30 재발행 때 그날 핵심도 아닌 "블랙아웃 기간"이 예시를 따라 실렸다.
+
+    표현을 닮는 것 자체는 괜찮다 (대표님 판단). 막아야 할 것은 예시에 나왔다는
+    이유만으로 오늘 뉴스에 없는 용어를 본문에 끌어오는 쪽이다.
+    """
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
     text = src.read_text(encoding="utf-8")
-    assert "그대로 가져다 쓰지 말 것" in text
-    # 새어 나갔던 완성 문구 자체는 프롬프트에서 사라져야 한다.
-    for leaked in ("비상 소방수 자금", "입을 꾹 다무는 침묵 기간",
-                   "연준 안에서도 더 올리자는 목소리가 나와요"):
-        assert leaked not in text, f"프롬프트에 완성 문구가 남아있다: {leaked}"
+    assert "오늘 뉴스에 없는 용어를 끌어오지 말 것" in text
+    assert "오늘 카드에 실제로 쓴 말" in text
+    # 본은 남아있어야 한다. 다 빼면 모델이 참고할 게 없다.
+    assert "비상 소방수 자금" in text
 
 
 def test_니다로_끝나면_모두_합니다체다():
@@ -156,3 +159,54 @@ def test_니다로_끝나면_모두_합니다체다():
     for sent in ("수입 물가가 따라옵니다.", "변화가 나타납니다.", "같이 갑니다!",
                  "전망입니다.", "올랐습니다."):
         assert _ending_kind(sent) == "합니다체", sent
+
+
+def _cards(*whys):
+    return {"news_cards": [{"why_for_workers": w} for w in whys]}
+
+
+def test_같이로_닫은_카드가_셋이면_걸린다():
+    """2026-11-06에 "~보세요!"를 고치려고 넣은 "같이"가 11/30에 벌써 틱이 됐다.
+
+    다섯 카드 중 넷이 "같이"로 닫혔다. 닫는 동작을 하나로 고정하면 그게
+    무엇이든 틱이 된다. 그래서 표현을 금지하는 대신 횟수를 센다.
+    """
+    from pipeline.run import _lint_closing_tic
+
+    hits = _lint_closing_tic(_cards(
+        "변동금리라면 같이 지켜보자구요!",
+        "대출 계획이 있다면 같이 챙겨봅시다!",
+        "교대 근무라면 같이 확인해봅시다!",
+    ))
+    assert any("같이" in h for h in hits)
+
+
+def test_둘까지는_봐준다():
+    from pipeline.run import _lint_closing_tic
+
+    hits = _lint_closing_tic(_cards(
+        "변동금리라면 같이 지켜보자구요!",
+        "대출 계획이 있다면 같이 챙겨봅시다!",
+        "교대 근무하시는 분들껜 다음 달이 고비예요!",
+    ))
+    assert not any("같이" in h for h in hits)
+
+
+def test_끝_두_어절이_같으면_틀을_찍어낸_것이다():
+    from pipeline.run import _lint_closing_tic
+
+    hits = _lint_closing_tic(_cards(
+        "변동금리라면 같이 지켜보자구요!",
+        "환율도 같이 지켜보자구요!",
+        "다음 달이 고비예요!",
+    ))
+    assert any("같은 틀" in h for h in hits)
+
+
+def test_마무리를_단어가_아니라_자세로_적어뒀다():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "최대 2개" in text
+    assert "닫는 동작을 하나로 고정하면 그게 무엇이든 틱이 된다" in text

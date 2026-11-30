@@ -452,6 +452,40 @@ _FLAT_CLOSERS = [
 ]
 
 
+def _lint_closing_tic(report_data: dict) -> list[str]:
+    """한 편에서 같은 맺음을 반복하는 것을 잡는다.
+
+    2026-11-06에 "~보세요!"가 57편 중 43편까지 갔고, 그걸 고치려고 "같이"를
+    처방했다. 2026-11-30 재발행에서 그 "같이"가 벌써 카드 둘과 그룹톡을
+    동시에 차지했다. 닫는 동작을 하나로 고정하면 그게 무엇이든 틱이 된다.
+
+    그래서 특정 표현을 금지하는 대신 **한 편 안에서 몇 번 쓰였는지**를 센다.
+    표현은 또 바뀔 것이고, 세는 일은 바뀌지 않는다.
+    """
+    out = []
+    closings = []
+    for card in report_data.get("news_cards") or []:
+        why = card.get("why_for_workers")
+        if isinstance(why, (list, tuple)):
+            why = " ".join(x for x in why if isinstance(x, str))
+        if isinstance(why, str) and why.strip():
+            closings.append(_para_tail(why))
+    n = sum(1 for c in closings if "같이" in c)
+    if n > 2:
+        out.append(f'"같이"로 닫은 카드가 {n}개 - 2개까지. 나머지는 다른 식으로 옆에 서자')
+    # 끝 두 어절이 똑같은 카드가 둘 이상이면 같은 틀을 찍어낸 것이다.
+    tails = {}
+    for c in closings:
+        key = " ".join(c.rstrip("!?.").split()[-2:])
+        if key:
+            tails.setdefault(key, 0)
+            tails[key] += 1
+    for key, cnt in tails.items():
+        if cnt >= 2:
+            out.append(f'"{key}"로 끝나는 카드가 {cnt}개 - 같은 틀을 찍어냈다')
+    return out
+
+
 def _lint_flat_closing(report_data: dict) -> list[str]:
     """why_for_workers가 중립 사실로 조용히 닫히는 것을 잡는다."""
     out = []
@@ -722,7 +756,7 @@ def run(
                 flush=True,
             )
 
-    flat = _lint_flat_closing(report_data)
+    flat = _lint_flat_closing(report_data) + _lint_closing_tic(report_data)
     if flat:
         logger.warning("  ⚠️  독자를 바깥에 두고 닫은 곳 %d건:", len(flat))
         for msg in flat:
