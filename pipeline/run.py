@@ -350,7 +350,10 @@ def _lint_group_note(note: str, recent: list[str]) -> list[str]:
 # 기계가 더 잘한다. 막지 않고 보이게만 한다.
 _ENDING_PATTERNS = [
     ("해요체", ("어요", "에요", "예요", "아요", "해요", "돼요", "죠")),
-    ("합니다체", ("습니다", "ㅂ니다", "입니다")),
+    # "ㅂ니다"로 적으면 영영 안 걸린다. "옵"은 조합된 한 글자라 "오"+"ㅂ"으로
+    # 쪼개지지 않기 때문이다. 실제로 "따라옵니다"를 해요체로 셌다.
+    # 끝이 "니다"면 합니다체다 (습니다·입니다·옵니다·납니다·갑니다...).
+    ("합니다체", ("니다",)),
 ]
 
 
@@ -366,6 +369,43 @@ def _ending_kind(sentence: str) -> str | None:
 
 
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _para_tail(para: str) -> str:
+    """문단의 마지막 문장."""
+    parts = [x for x in _SENT_SPLIT_RE.split(para.strip()) if x.strip()]
+    return parts[-1].strip() if parts else ""
+
+
+def _lint_para_tails(report_data: dict) -> list[str]:
+    """카드 본문에 합니다체·느낌표 맺음이 하나도 없으면 알린다.
+
+    처음에는 "같은 어미 세 문장 연속 금지"만 봤는데, 그건 모델이 글을 뽑으면서
+    앞 문장을 세고 있어야 하는 규칙이라 2026-11-30 재발행에서 지켜지지 않았다
+    (한 카드에 해요체 7문장 연속). 대표님 수정본을 다시 보니 규칙이 더 단순했다 -
+    **문단 끝만** 바꿨고, 카드마다 문단 끝 세 개 중 둘 정도였다.
+
+    그래서 프롬프트도 린트도 "자리"로 본다. 세는 것보다 자리를 보는 쪽이
+    모델도 지키기 쉽고 기계도 재기 쉽다.
+    """
+    out = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        body = card.get("body")
+        if isinstance(body, str):
+            body = [body]
+        if not body:
+            continue
+        tails = [_para_tail(x) for x in body if isinstance(x, str)]
+        varied = [
+            t for t in tails
+            if t.endswith("!") or _ending_kind(t) == "합니다체"
+        ]
+        if tails and not varied:
+            out.append(
+                f"뉴스{i}.body - 문단 {len(tails)}개가 전부 해요체로 닫힌다. "
+                f"끝 문장 하나는 합니다체로: \"{tails[-1][-16:]}\""
+            )
+    return out
 
 
 def _lint_endings(report_data: dict) -> list[str]:
@@ -671,7 +711,7 @@ def run(
         if os.environ.get("GITHUB_ACTIONS") == "true":
             detail = ", ".join(f"{w}:{b}" for w, b in pushy)
             print(f"::warning title=권유 투 표현 {len(pushy)}건::{detail}", flush=True)
-    endings = _lint_endings(report_data)
+    endings = _lint_para_tails(report_data) + _lint_endings(report_data)
     if endings:
         logger.warning("  ⚠️  종결어미가 한쪽으로 쏠린 곳 %d건:", len(endings))
         for msg in endings:

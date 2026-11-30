@@ -77,7 +77,7 @@ def test_수정_전후가_프롬프트에_남아있다():
     text = src.read_text(encoding="utf-8")
     # 근거가 사라지면 규칙은 취향 싸움이 된다.
     assert "같이 지켜보자구요" in text
-    assert "같은 종결어미를 세 문장 연속" in text
+    assert "문단의 마지막 문장을 합니다체로 맺는다" in text
     assert "증안펀드" in text, "용어 풀이 사례가 빠졌다"
 
 
@@ -97,3 +97,62 @@ def test_뉴스_순서가_체감도_기준이다():
         assert item in text, f"11/30 기준 예시에서 {item}이 빠졌다"
     assert "오늘 움직였는가" in text
     assert "몇 명에게 해당하는가" in text
+
+
+def test_문단_끝이_전부_해요체면_걸린다():
+    """자리 기준 린트. 2026-11-30 재발행에서 "세 문장 연속 금지"가 안 지켜졌다."""
+    from pipeline.run import _lint_para_tails
+
+    card = {"news_cards": [{"body": [
+        "금리가 올랐어요. 부담이 커졌어요.",
+        "환율도 움직였어요. 수입 물가가 따라와요.",
+    ]}]}
+    assert _lint_para_tails(card)
+
+
+def test_문단_하나라도_합니다체로_닫으면_통과():
+    from pipeline.run import _lint_para_tails
+
+    card = {"news_cards": [{"body": [
+        "금리가 올랐어요. 부담이 커졌어요.",
+        "환율도 움직였어요. 수입 물가가 따라옵니다.",
+    ]}]}
+    assert _lint_para_tails(card) == []
+
+
+def test_느낌표도_변주로_친다():
+    from pipeline.run import _lint_para_tails
+
+    card = {"news_cards": [{"body": ["금리가 올랐어요. 부담이 확 커졌어요!"]}]}
+    assert _lint_para_tails(card) == []
+
+
+def test_인사이트_규칙이_프롬프트에_있다():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "두 얼굴의 경제" in text, "11/30 인사이트 기준 예시가 빠졌다"
+    assert "끝에서 두 번째 문장을 합니다체로 맺는다" in text
+
+
+def test_프롬프트가_예시_베끼기를_막는다():
+    """2026-11-30 재발행 때 프롬프트 예시 문구가 본문에 그대로 실렸다."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "그대로 가져다 쓰지 말 것" in text
+    # 새어 나갔던 완성 문구 자체는 프롬프트에서 사라져야 한다.
+    for leaked in ("비상 소방수 자금", "입을 꾹 다무는 침묵 기간",
+                   "연준 안에서도 더 올리자는 목소리가 나와요"):
+        assert leaked not in text, f"프롬프트에 완성 문구가 남아있다: {leaked}"
+
+
+def test_니다로_끝나면_모두_합니다체다():
+    """"ㅂ니다"로 적어두면 영영 안 걸린다. 조합된 글자는 자모로 안 쪼개진다."""
+    from pipeline.run import _ending_kind
+
+    for sent in ("수입 물가가 따라옵니다.", "변화가 나타납니다.", "같이 갑니다!",
+                 "전망입니다.", "올랐습니다."):
+        assert _ending_kind(sent) == "합니다체", sent
