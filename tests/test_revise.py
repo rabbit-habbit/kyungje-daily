@@ -245,3 +245,16 @@ def test_워크플로_타임아웃에_여유가_있다():
     import re as _re
     m = _re.search(r"timeout-minutes:\s*(\d+)", text)
     assert m and int(m.group(1)) >= 15, "교열 시간을 감당할 여유가 없다"
+
+
+def test_교열_호출에_상한이_걸려있다():
+    """SDK 기본값은 타임아웃 10분 + 재시도 2회 = 최대 30분이다.
+
+    워크플로는 15분에 잘린다. 교열이 느려지면 교열이 아니라 브리핑 자체가
+    안 나간다. 2026-11-30 실측 94초라 3분이면 넉넉하다.
+    """
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "Anthropic(timeout=180.0, max_retries=0)" in text, "교열 호출이 맨몸이다"
