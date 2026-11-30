@@ -592,6 +592,82 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
 _COMMIT_PATHS = ["docs/", "state/"]
 
 
+def _by_target(groups: dict[str, list[str]]) -> dict[str, int]:
+    """지적을 가리키는 대상별로 센다. 교열 전후를 항목 단위로 비교하려는 것.
+
+    2026-11-30: 교열이 전체 건수는 7 -> 6으로 줄이면서 그룹톡 멘트는
+    "짚어봤습니다!"에서 "짚어봤습니다."로 **더 나쁘게** 바꿨다. 총합만
+    보면 통과한다. 그래서 항목별로 본다.
+    """
+    counts: dict[str, int] = {}
+    for title, msgs in groups.items():
+        for msg in msgs:
+            if title == "그룹톡 멘트 마무리":
+                key = "group_note"
+            elif msg.startswith("explainer"):
+                key = "explainer"
+            elif msg.startswith("insight"):
+                key = "insight"
+            else:
+                m = re.match(r"뉴스(\d+)", msg)
+                key = f"card{int(m.group(1)) - 1}" if m else "_global"
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _revise_step(report_data: dict, groups: dict, issues: list[str], lints_fn) -> dict:
+    """걸린 자리를 모델에게 돌려줘 고쳐 받는다. 무슨 일이 있어도 발행은 막지 않는다.
+
+    처음에는 API 호출만 try로 감쌌는데, apply_revision·revert_targets·deepcopy가
+    바깥에 남아 있었다. 이 단계는 렌더보다 앞이라 거기서 터지면 브리핑이 통째로
+    안 나간다. 품질 장치가 발행을 막는 것은 어떤 품질 문제보다 비싸다.
+    """
+    try:
+        logger.info("글 점검 %d건 - 모델에게 그 자리만 고쳐달라고 한다", len(issues))
+        for msg in issues:
+            logger.info("       %s", msg)
+
+        snapshot = copy.deepcopy(sm._writing_surface(report_data))
+        before_counts = _by_target(groups)
+        fixed, why = sm.revise(report_data, issues)
+        logger.info("교열 결과: %s", why)
+        if why != "교열 반영":
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"::warning title=교열 미반영::{why}", flush=True)
+            return groups
+
+        sm.apply_revision(report_data, fixed)
+        after = lints_fn()
+        # 항목별로 더 나빠진 곳은 원래 글로 되돌린다.
+        worse = [k for k, n in _by_target(after).items() if n > before_counts.get(k, 0)]
+        if worse:
+            logger.warning("교열이 더 나쁘게 만든 곳 - 되돌린다: %s", ", ".join(worse))
+            sm.revert_targets(report_data, snapshot, worse)
+            after = lints_fn()
+        logger.info("교열 뒤 남은 지적: %d건 (고치기 전 %d건)",
+                    sum(len(v) for v in after.values()), len(issues))
+        return after
+    except Exception:  # noqa: BLE001
+        logger.exception("교열 단계에서 터졌다 - 원고 그대로 발행한다")
+        try:
+            return lints_fn()
+        except Exception:  # noqa: BLE001
+            return groups
+
+
+def _safe(fn, fallback, what: str):
+    """있으면 좋은 기능이 발행을 막지 못하게 한다.
+
+    브리핑이 안 나가는 쪽이 어떤 품질 문제보다 비싸다. 품질 장치(팔로업·교열)는
+    전부 이 원칙 아래 둔다.
+    """
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001
+        logger.exception("%s에서 터졌다 - 건너뛴다", what)
+        return fallback
+
+
 def _git_commit_push(repo: Path, date_str: str, *, dry_run: bool) -> bool:
     status = _git(["status", "--porcelain", *_COMMIT_PATHS], cwd=repo).stdout.strip()
     if not status:
@@ -671,19 +747,25 @@ def run(
 
     # 3) Claude API 통합 호출
     #    지난 브리핑에서 "이 날 보자"고 예고한 게 있으면 프롬프트 맨 뒤에 붙인다.
-    fu_items = fu.load()
-    fu_due = fu.due(fu_items, date_str)
-    if fu_due:
-        logger.info("팔로업 %d건을 오늘 프롬프트에 넣는다:", len(fu_due))
-        for it in fu_due:
-            logger.info("       %s - %s", it.get("date"), it.get("note", "")[:50])
+    # 팔로업은 "있으면 좋은 것"이다. 여기서 터져서 브리핑이 안 나가면 안 된다.
+    fu_items, fu_due = [], []
+    try:
+        fu_items = fu.load()
+        fu_due = fu.due(fu_items, date_str)
+        if fu_due:
+            logger.info("팔로업 %d건을 오늘 프롬프트에 넣는다:", len(fu_due))
+            for it in fu_due:
+                logger.info("       %s - %s", it.get("date"), it.get("note", "")[:50])
+    except Exception:  # noqa: BLE001
+        logger.exception("팔로업을 꺼내지 못했다 - 없는 셈 치고 간다")
+        fu_items, fu_due = [], []
 
     logger.info("[3/4] Claude API 통합 요약 (news 5 + insight + explainer + ideas + outlook)...")
     summary = sm.summarize(
         episode_dict,
         ind_data,
         use_web_search=use_search,
-        followup_block=fu.as_prompt_block(fu_due, date_str),
+        followup_block=_safe(lambda: fu.as_prompt_block(fu_due, date_str), "", "팔로업 블록"),
     )
     if save_intermediate:
         (out_dir / "summary.json").write_text(
@@ -743,27 +825,6 @@ def run(
             "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
         }
 
-    def _by_target(groups: dict[str, list[str]]) -> dict[str, int]:
-        """지적을 가리키는 대상별로 센다. 교열 전후를 항목 단위로 비교하려는 것.
-
-        2026-11-30: 교열이 전체 건수는 7 -> 6으로 줄이면서 그룹톡 멘트는
-        "짚어봤습니다!"에서 "짚어봤습니다."로 **더 나쁘게** 바꿨다. 총합만
-        보면 통과한다. 그래서 항목별로 본다.
-        """
-        counts: dict[str, int] = {}
-        for title, msgs in groups.items():
-            for msg in msgs:
-                if title == "그룹톡 멘트 마무리":
-                    key = "group_note"
-                elif msg.startswith("explainer"):
-                    key = "explainer"
-                elif msg.startswith("insight"):
-                    key = "insight"
-                else:
-                    m = re.match(r"뉴스(\d+)", msg)
-                    key = f"card{int(m.group(1)) - 1}" if m else "_global"
-                counts[key] = counts.get(key, 0) + 1
-        return counts
 
     def _report(groups: dict[str, list[str]]) -> None:
         for title, msgs in groups.items():
@@ -778,29 +839,8 @@ def run(
     groups = _writing_lints()
     flat_issues = [m for msgs in groups.values() for m in msgs]
 
-    if flat_issues and revise:
-        logger.info("글 점검 %d건 - 모델에게 그 자리만 고쳐달라고 한다", len(flat_issues))
-        for msg in flat_issues:
-            logger.info("       %s", msg)
-        snapshot = copy.deepcopy(sm._writing_surface(report_data))
-        before_counts = _by_target(groups)
-        fixed, why = sm.revise(report_data, flat_issues)
-        logger.info("교열 결과: %s", why)
-        if why == "교열 반영":
-            sm.apply_revision(report_data, fixed)
-            after = _writing_lints()
-            # 항목별로 더 나빠진 곳은 원래 글로 되돌린다.
-            worse = [k for k, n in _by_target(after).items()
-                     if n > before_counts.get(k, 0)]
-            if worse:
-                logger.warning("교열이 더 나쁘게 만든 곳 - 되돌린다: %s", ", ".join(worse))
-                sm.revert_targets(report_data, snapshot, worse)
-                after = _writing_lints()
-            left = sum(len(v) for v in after.values())
-            logger.info("교열 뒤 남은 지적: %d건 (고치기 전 %d건)", left, len(flat_issues))
-            groups = after
-        elif os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::warning title=교열 미반영::{why}", flush=True)
+    groups = _revise_step(report_data, groups, flat_issues, _writing_lints) \
+        if (flat_issues and revise) else groups
 
     _report(groups)
 
@@ -814,16 +854,19 @@ def run(
             print(f"::warning title=팔로업 누락 {len(missed)}건::{' / '.join(missed)}", flush=True)
 
     # 오늘 꺼낸 것은 닫고, 오늘 새로 약속한 것은 받아 적는다.
-    fu_items = fu.close(fu_items, fu_due, date_str)
-    fu_new = fu.accept(summary.get("followups"), date_str)
-    if fu_new:
-        logger.info("팔로업 %d건 예약:", len(fu_new))
-        for it in fu_new:
-            logger.info("       %s - %s", it["date"], it["note"][:50])
-    fu_items = fu.prune(fu.merge(fu_items, fu_new), date_str)
-    # dry_run_push는 "커밋/푸시만 안 한다"는 뜻이라 파일은 그대로 쓴다.
-    # 창고를 안 쓰면 다음 실행이 같은 항목을 또 꺼낸다.
-    fu.save(fu_items)
+    try:
+        fu_items = fu.close(fu_items, fu_due, date_str)
+        fu_new = fu.accept(summary.get("followups"), date_str)
+        if fu_new:
+            logger.info("팔로업 %d건 예약:", len(fu_new))
+            for it in fu_new:
+                logger.info("       %s - %s", it["date"], it["note"][:50])
+        fu_items = fu.prune(fu.merge(fu_items, fu_new), date_str)
+        # dry_run_push는 "커밋/푸시만 안 한다"는 뜻이라 파일은 그대로 쓴다.
+        # 창고를 안 쓰면 다음 실행이 같은 항목을 또 꺼낸다.
+        fu.save(fu_items)
+    except Exception:  # noqa: BLE001
+        logger.exception("팔로업을 갱신하지 못했다 - 발행은 그대로 간다")
 
     if save_intermediate:
         (out_dir / "report_data.json").write_text(

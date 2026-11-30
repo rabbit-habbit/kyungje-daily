@@ -179,3 +179,69 @@ def test_meta가_교열_뒤_멘트를_쓴다():
     text = src.read_text(encoding="utf-8")
     assert 'group_note = (report_data.get("group_note") or "").strip()' in text
     assert 'group_note = (summary.get("group_note") or "").strip()' not in text
+
+
+# ── 품질 장치가 발행을 막지 못하게 ──────────────────────────
+#
+# 2026-11-30 대표님: "지금 꼼꼼히 안 했다가 내일 막 이상하게 발행되거나
+# 시간 늦어지면 어떡해". 실제로 구멍이 있었다 - API 호출만 try로 감쌌고
+# apply_revision·revert_targets·deepcopy는 바깥이었다. 이 단계는 렌더보다
+# 앞이라 거기서 터지면 브리핑이 통째로 안 나간다.
+
+from pipeline.run import _revise_step, _safe
+
+
+def _lints_ok():
+    return {"종결어미 쏠림": []}
+
+
+def test_교열이_터져도_원고가_살아남는다(monkeypatch):
+    monkeypatch.setattr(sm, "revise", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("API 폭발")))
+    rd = _rd()
+    out = _revise_step(rd, {"종결어미 쏠림": ["뉴스1.body - x"]}, ["뉴스1.body - x"], _lints_ok)
+    assert out == {"종결어미 쏠림": []}
+    assert rd["news_cards"][0]["body"] == BASE["news_cards"][0]["body"], "원고가 망가졌다"
+
+
+def test_덮어쓰기가_터져도_발행은_계속된다(monkeypatch):
+    monkeypatch.setattr(sm, "revise", lambda *a, **k: ({"깨진": "모양"}, "교열 반영"))
+    monkeypatch.setattr(sm, "apply_revision",
+                        lambda *a, **k: (_ for _ in ()).throw(KeyError("news_cards")))
+    rd = _rd()
+    out = _revise_step(rd, {"종결어미 쏠림": ["x"]}, ["x"], _lints_ok)
+    assert out == {"종결어미 쏠림": []}
+
+
+def test_되돌리기가_터져도_발행은_계속된다(monkeypatch):
+    monkeypatch.setattr(sm, "revise", lambda *a, **k: ({}, "교열 반영"))
+    monkeypatch.setattr(sm, "apply_revision", lambda *a, **k: None)
+    monkeypatch.setattr(sm, "revert_targets",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("되돌리기 실패")))
+    # 교열 뒤 지적이 늘어난 것처럼 만들어 되돌리기를 타게 한다
+    rd = _rd()
+    out = _revise_step(rd, {"a": []}, ["x"], lambda: {"a": ["뉴스1.body - 새 지적"]})
+    assert isinstance(out, dict), "예외가 올라왔다"
+
+
+def test_린트까지_터지면_원래_결과를_돌려준다(monkeypatch):
+    monkeypatch.setattr(sm, "revise", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("쾅")))
+    before = {"종결어미 쏠림": ["뉴스1.body - x"]}
+    def boom():
+        raise RuntimeError("린트도 쾅")
+    assert _revise_step(_rd(), before, ["x"], boom) == before
+
+
+def test_safe는_터진_자리를_건너뛴다():
+    assert _safe(lambda: 1 / 0, "기본값", "나눗셈") == "기본값"
+    assert _safe(lambda: "정상", "기본값", "정상") == "정상"
+
+
+def test_워크플로_타임아웃에_여유가_있다():
+    """교열로 90초가 늘었다. 본 호출이 느린 날 10분에 닿는다."""
+    from pathlib import Path
+
+    wf = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "daily.yml"
+    text = wf.read_text(encoding="utf-8")
+    import re as _re
+    m = _re.search(r"timeout-minutes:\s*(\d+)", text)
+    assert m and int(m.group(1)) >= 15, "교열 시간을 감당할 여유가 없다"

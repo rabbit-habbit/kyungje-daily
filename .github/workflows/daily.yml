@@ -43,7 +43,9 @@ concurrency:
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 교열 재호출이 붙으면서 90초쯤 늘었다 (2026-11-30 실측).
+    # 본 호출이 느린 날 10분에 닿을 수 있어 여유를 둔다.
+    timeout-minutes: 15
     outputs:
       did_regenerate: ${{ steps.pipeline.outputs.did_regenerate }}
     env:
