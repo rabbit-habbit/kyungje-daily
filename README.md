@@ -132,3 +132,31 @@ python3 -c "import json;print(json.load(open('.kakao_tokens.json'))['refresh_tok
 - MBC 손경제 RSS는 가끔 description 텍스트가 중간에 잘려 반복됨. `pipeline/fetch_rss.py`의 `_dedup_description()`이 후처리.
 - tradingeconomics는 자주 페이지 구조를 바꿈. 실패 시 백업 소스 추가 필요.
 - yfinance는 비공식 API. 장 중 vs 마감 데이터 차이가 있을 수 있음.
+
+## 팔로업 (state/followups.json)
+
+브리핑에서 독자에게 "이 날 보자"고 예고한 날짜를 적어두고, 그날 아침 프롬프트에
+자동으로 다시 꺼낸다. 2026-11-30 한 편에만 12/1·12/2·12/9 세 개가 걸렸다.
+
+흐름:
+
+1. 모델이 카드를 쓰면서 `followups`에 `{date, note}`를 적는다 (하루 3개까지)
+2. `pipeline/followups.py`가 검사해서 받는다 — 미래 날짜만, 60일 이내만
+3. 그 날짜 아침 `[오늘 챙길 팔로업]` 블록으로 프롬프트 맨 뒤에 붙는다
+4. 꺼낸 항목은 그날 닫는다. 본문에 안 실렸으면 Actions 경고로 알린다
+5. 기한이 2주 넘게 지나면 치운다
+
+손으로 넣고 싶을 때:
+
+```bash
+.venv/bin/python -c "
+import sys; sys.path.insert(0,'.')
+from pipeline import followups as fu
+fu.save(fu.merge(fu.load(), fu.accept([
+  {'date':'2026-12-15','note':'무엇을 확인할지 한 줄'},
+], today='2026-11-30')))
+"
+```
+
+★ `state/`는 매일 실행에서 `docs/`와 함께 커밋된다. 빠지면 다음 날 컨테이너에서
+사라져 약속이 매일 리셋된다 (`_COMMIT_PATHS`).

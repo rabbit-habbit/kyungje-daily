@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from pipeline import build_inline, fetch_indicators, fetch_rss, notify_kakao, products, render_report  # noqa: E402
+from pipeline import followups as fu  # noqa: E402
 from pipeline import summarize as sm  # noqa: E402
 
 load_dotenv(override=True)
@@ -426,6 +427,32 @@ def _lint_flat_closing(report_data: dict) -> list[str]:
     return out
 
 
+_FU_STOPWORDS = {
+    "확인", "결론", "발표", "여부", "지켜", "예정", "났는지", "되는지", "어떻게",
+    "결과", "내용", "관련", "이번", "다시", "경과", "시한", "회의",
+}
+
+
+def _lint_followup_missed(due_items: list[dict], report_data: dict) -> list[str]:
+    """오늘 꺼낸 팔로업이 본문에 실리지 않았으면 알린다.
+
+    꺼낸 항목은 쓰였든 아니든 그날 닫는다. 안 닫으면 매일 따라붙어 프롬프트가
+    불어나기 때문이다. 대신 놓친 것은 여기서 보이게 한다.
+    """
+    if not due_items:
+        return []
+    text = json.dumps(report_data, ensure_ascii=False)
+    out = []
+    for it in due_items:
+        words = [
+            w for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", it.get("note", ""))
+            if w not in _FU_STOPWORDS
+        ]
+        if words and not any(w in text for w in words):
+            out.append(f'{it.get("date")} "{it.get("note", "")[:40]}" - 오늘 본문에 안 보인다')
+    return out
+
+
 def _lint_pushy(report_data: dict) -> list[tuple[str, str]]:
     """발행물 본문에서 권유 투를 찾아낸다.
 
@@ -485,15 +512,20 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
+# state/는 팔로업 창고다. docs/만 커밋하면 다음 날 컨테이너에서 사라져서
+# "그 날 확인하자"던 약속이 매일 리셋된다.
+_COMMIT_PATHS = ["docs/", "state/"]
+
+
 def _git_commit_push(repo: Path, date_str: str, *, dry_run: bool) -> bool:
-    status = _git(["status", "--porcelain", "docs/"], cwd=repo).stdout.strip()
+    status = _git(["status", "--porcelain", *_COMMIT_PATHS], cwd=repo).stdout.strip()
     if not status:
-        logger.info("git: docs/에 변경사항 없음 — skip")
+        logger.info("git: docs/·state/에 변경사항 없음 — skip")
         return False
     if dry_run:
         logger.info("git (dry-run) 변경 파일:\n%s", status)
         return False
-    _git(["add", "docs/"], cwd=repo)
+    _git(["add", *_COMMIT_PATHS], cwd=repo)
     msg = f"chore: Daily Brief {date_str}"
     r = _git(["commit", "-m", msg], cwd=repo)
     if r.returncode != 0:
@@ -562,8 +594,21 @@ def run(
         )
 
     # 3) Claude API 통합 호출
+    #    지난 브리핑에서 "이 날 보자"고 예고한 게 있으면 프롬프트 맨 뒤에 붙인다.
+    fu_items = fu.load()
+    fu_due = fu.due(fu_items, date_str)
+    if fu_due:
+        logger.info("팔로업 %d건을 오늘 프롬프트에 넣는다:", len(fu_due))
+        for it in fu_due:
+            logger.info("       %s - %s", it.get("date"), it.get("note", "")[:50])
+
     logger.info("[3/4] Claude API 통합 요약 (news 5 + insight + explainer + ideas + outlook)...")
-    summary = sm.summarize(episode_dict, ind_data, use_web_search=use_search)
+    summary = sm.summarize(
+        episode_dict,
+        ind_data,
+        use_web_search=use_search,
+        followup_block=fu.as_prompt_block(fu_due, date_str),
+    )
     if save_intermediate:
         (out_dir / "summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -644,6 +689,26 @@ def run(
             logger.warning("       %s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=맺음 점검 {len(flat)}건::{' / '.join(flat)}", flush=True)
+
+    missed = _lint_followup_missed(fu_due, report_data)
+    if missed:
+        logger.warning("  ⚠️  예고해놓고 안 다룬 팔로업 %d건:", len(missed))
+        for msg in missed:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=팔로업 누락 {len(missed)}건::{' / '.join(missed)}", flush=True)
+
+    # 오늘 꺼낸 것은 닫고, 오늘 새로 약속한 것은 받아 적는다.
+    fu_items = fu.close(fu_items, fu_due, date_str)
+    fu_new = fu.accept(summary.get("followups"), date_str)
+    if fu_new:
+        logger.info("팔로업 %d건 예약:", len(fu_new))
+        for it in fu_new:
+            logger.info("       %s - %s", it["date"], it["note"][:50])
+    fu_items = fu.prune(fu.merge(fu_items, fu_new), date_str)
+    # dry_run_push는 "커밋/푸시만 안 한다"는 뜻이라 파일은 그대로 쓴다.
+    # 창고를 안 쓰면 다음 실행이 같은 항목을 또 꺼낸다.
+    fu.save(fu_items)
 
     if save_intermediate:
         (out_dir / "report_data.json").write_text(
