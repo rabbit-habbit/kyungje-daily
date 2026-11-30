@@ -1003,6 +1003,211 @@ def summarize(
     return data
 
 
+# ── 교열 (린트가 걸린 지점만 한 번 더 고쳐 받는다) ────────────────────
+#
+# 린트는 다 쓰고 난 뒤에 돈다. 경고를 사람이 본들 이미 발행된 뒤라 할 수 있는
+# 게 없다 (2026-11-30 대표님 지적). 그래서 경고를 사람이 아니라 모델에게
+# 돌려준다. 린트 메시지가 "뉴스3 문단이 전부 해요체로 닫힌다" 수준으로
+# 구체적이라 그대로 수정 지시가 된다.
+#
+# 재시도는 한 번까지다. 두 번 세 번 돌리면 모델이 사실을 건드리기 시작한다.
+# 발행은 어떤 경우에도 막지 않는다.
+
+REVISE_SYSTEM = """\
+당신은 래빗해빛 경제 브리핑의 교열자입니다. 이미 완성된 원고와, 자동 점검에
+걸린 지점 목록을 받습니다. **걸린 지점만 고칩니다.**
+
+절대 지킬 것:
+1. **사실·숫자·날짜·고유명사를 하나도 바꾸지 않습니다.** 수치가 하나라도
+   달라지면 그 수정본은 통째로 버려집니다. 숫자는 글자 그대로 옮기세요.
+2. **카드 순서와 개수를 바꾸지 않습니다.** 문단 개수도 그대로 둡니다.
+3. **새로운 주장·전망·사건을 보태지 않습니다.** 없던 내용을 지어내지 마세요.
+4. 걸리지 않은 문장은 **원문 그대로** 돌려주세요. 손대지 마세요.
+5. **반대쪽으로 쏠리지 않게 합니다.** 해요체가 많다고 전부 합니다체로 바꾸면
+   정부 보도자료가 됩니다. 합니다체도 세 문장 연속이면 똑같이 걸립니다.
+   기본은 해요체이고, **문단의 마지막 문장만** 바꾸세요.
+
+고치는 법:
+- "문단이 전부 해요체로 닫힌다" → 그 카드에서 **문단의 마지막 문장** 한두 개를
+  합니다체로 바꿉니다. "나오고 있어요" → "나오고 있습니다". 문장 중간은 그대로.
+- "N문장 연속" → 그 구간에서 문단 끝에 해당하는 문장만 바꿉니다.
+- "\\"같이\\"로 닫은 카드가 N개" → 일부를 다른 방식으로 바꿉니다.
+  독자 질문 대신 던지기 / 상황 호명 / 느낌 공유 중에 고릅니다.
+  예: "변동금리 쓰시는 분들에겐 다음 달이 고비예요!"
+- "같은 틀을 찍어냈다" → 끝 어절이 겹치는 카드 중 하나를 다른 맺음으로.
+- "독자를 바깥에 두고 닫았다" → 옆에 서는 자세로. 단 "같이"를 남발하지 않습니다.
+- "권유 투" → 사실과 지켜볼 거리만 남기고 권하는 말을 뺍니다.
+
+출력은 아래 JSON 하나뿐입니다. 설명·사과·코드블록 밖 문장을 쓰지 마세요.
+{
+  "news_cards": [{"body": ["문단1", "문단2"], "why_for_workers": "..."}],
+  "insight": "...",
+  "group_note": "...",
+  "explainer_body": "..."
+}
+받은 원고에 있는 키만, 받은 것과 **같은 개수·같은 순서**로 돌려주세요.
+"""
+
+
+_CARD_NO_RE = re.compile(r"뉴스(\d+)")
+
+
+def _flagged_cards(issues: list[str], total: int) -> list[int]:
+    """지적이 가리키는 카드 번호(0-base). 카드를 특정하지 못하는 지적이
+    하나라도 있으면 (예: "같이로 닫은 카드가 4개") 전부 보낸다."""
+    picked = set()
+    for msg in issues:
+        found = _CARD_NO_RE.findall(msg)
+        if not found:
+            if "뉴스" not in msg and "explainer" not in msg and "그룹톡" not in msg:
+                return list(range(total))  # 카드 전반을 가리키는 지적
+            continue
+        for n in found:
+            if 1 <= int(n) <= total:
+                picked.add(int(n) - 1)
+    # explainer나 그룹톡만 걸린 날은 카드를 한 장도 보내지 않는다.
+    return sorted(picked)
+
+
+def _writing_surface(report_data: dict, only: list[int] | None = None) -> dict:
+    """모델에게 돌려보낼 '글' 부분만. 지표·출처·수치 블록은 보내지 않는다.
+
+    전체 JSON을 다시 받으면 출력 토큰이 여섯 배가 되고 그만큼 발행이 늦어진다.
+    only가 주어지면 지적이 가리킨 카드만 보낸다 (2026-11-30 실측: 다섯 장 전부
+    보내면 77초. 두 장이면 그 절반 아래로 떨어진다).
+    """
+    cards = []
+    for i, c in enumerate(report_data.get("news_cards") or []):
+        if only is not None and i not in only:
+            continue
+        body = c.get("body")
+        cards.append({
+            "i": i,
+            "body": list(body) if isinstance(body, (list, tuple)) else [body or ""],
+            "why_for_workers": c.get("why_for_workers") or "",
+        })
+    out = {
+        "news_cards": cards,
+        "insight": report_data.get("insight") or "",
+        "group_note": report_data.get("group_note") or "",
+    }
+    exp = report_data.get("explainer")
+    if isinstance(exp, dict) and exp.get("body"):
+        out["explainer_body"] = exp["body"]
+    return out
+
+
+_NUM_RE = re.compile(r"\d[\d,.]*")
+
+
+def _numbers(obj) -> list[str]:
+    """글 안에 있는 숫자를 전부 뽑는다. 수정 전후가 같아야 한다."""
+    text = json.dumps(obj, ensure_ascii=False)
+    return sorted(n.rstrip(".,") for n in _NUM_RE.findall(text))
+
+
+def revise(
+    report_data: dict,
+    issues: list[str],
+    *,
+    model: Optional[str] = None,
+) -> tuple[dict, str]:
+    """걸린 지점만 고쳐서 받는다. (고쳐진 writing surface, 사유) 반환.
+
+    고치지 못하면 원본을 그대로 돌려준다. 발행은 어떤 경우에도 막지 않는다.
+    브리핑이 안 나가는 쪽이 어색한 문장 하나보다 훨씬 비싸다.
+
+    주고받는 것은 '글'뿐이다. 지표·출처·상품 블록은 보내지 않는다.
+    전체 JSON을 다시 받으면 출력 토큰이 6배가 되고 그만큼 발행이 늦어진다.
+    """
+    if not issues:
+        return _writing_surface(report_data), "걸린 것 없음"
+    only = _flagged_cards(issues, len(report_data.get("news_cards") or []))
+    before = _writing_surface(report_data, only)
+
+    model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+    user = (
+        "[원고]\n"
+        + json.dumps(before, ensure_ascii=False, indent=1)
+        + "\n\n[자동 점검에 걸린 지점]\n"
+        + "\n".join(f"- {x}" for x in issues)
+        + "\n\n걸린 지점만 고쳐서 같은 형식의 JSON으로 돌려주세요."
+    )
+    try:
+        resp = Anthropic().messages.create(
+            # 받은 원고를 통째로 다시 뱉으므로 넉넉히 잡는다. 모자라면 중간에
+            # 잘려서 JSON이 깨지고, 그러면 교열이 매일 조용히 실패한다
+            # (2026-11-30 실측: 4000으로 잡았다가 5장+기초다지기에서 잘렸다).
+            model=model,
+            max_tokens=12000,
+            system=REVISE_SYSTEM,
+            messages=[{"role": "user", "content": user}],
+        )
+        raw = _collect_response_text(resp)
+        if resp.stop_reason == "max_tokens":
+            return before, "응답이 잘려서 버린다 (max_tokens)"
+        after = _extract_json(raw)
+    except Exception as exc:  # noqa: BLE001 - 어떤 실패든 원본으로 간다
+        logger.warning("교열 호출 실패 (%s) - 원본 그대로 간다", exc)
+        return before, f"호출 실패: {exc}"
+
+    # ── 받은 것을 믿지 않고 검사한다 ──────────────────────────
+    cards = after.get("news_cards")
+    if not isinstance(cards, list) or len(cards) != len(before["news_cards"]):
+        return before, "카드 개수가 달라져서 버린다"
+    # 어느 카드였는지는 보낸 쪽이 기억한다. 모델이 "i"를 지우거나 바꿔도 안전하다.
+    for i, (b, a) in enumerate(zip(before["news_cards"], cards), 1):
+        if not isinstance(a, dict):
+            return before, f"{i}번 카드 형식이 깨져서 버린다"
+        body = a.get("body")
+        if not isinstance(body, list) or len(body) != len(b["body"]):
+            return before, f"{i}번 카드 문단 수가 달라져서 버린다"
+        if not all(isinstance(x, str) and x.strip() for x in body):
+            return before, f"{i}번 카드에 빈 문단이 있어서 버린다"
+        if not str(a.get("why_for_workers") or "").strip():
+            return before, f"{i}번 카드 why가 비어서 버린다"
+    for key in ("insight", "group_note"):
+        if not str(after.get(key) or "").strip():
+            return before, f"{key}가 비어서 버린다"
+
+    fixed = {
+        "news_cards": [
+            {"i": b["i"],
+             "body": [str(x) for x in c["body"]],
+             "why_for_workers": str(c["why_for_workers"])}
+            for b, c in zip(before["news_cards"], cards)
+        ],
+        "insight": str(after["insight"]),
+        "group_note": str(after["group_note"]),
+    }
+    if "explainer_body" in before:
+        eb = str(after.get("explainer_body") or "").strip()
+        if not eb:
+            return before, "explainer가 비어서 버린다"
+        fixed["explainer_body"] = eb
+
+    # 숫자가 하나라도 달라지면 통째로 버린다. 교열이 사실을 만지면 안 된다.
+    if _numbers(before) != _numbers(fixed):
+        lost = sorted(set(_numbers(before)) - set(_numbers(fixed)))
+        added = sorted(set(_numbers(fixed)) - set(_numbers(before)))
+        return before, f"숫자가 달라져서 버린다 (사라짐 {lost[:5]} / 생김 {added[:5]})"
+
+    return fixed, "교열 반영"
+
+
+def apply_revision(report_data: dict, fixed: dict) -> None:
+    """교열 결과를 report_data에 덮어쓴다. 글 부분만, 보낸 카드만 바뀐다."""
+    cards = report_data.get("news_cards") or []
+    for new in fixed["news_cards"]:
+        i = new.get("i")
+        if isinstance(i, int) and 0 <= i < len(cards):
+            cards[i]["body"] = new["body"]
+            cards[i]["why_for_workers"] = new["why_for_workers"]
+    report_data["insight"] = fixed["insight"]
+    report_data["group_note"] = fixed["group_note"]
+    if "explainer_body" in fixed and isinstance(report_data.get("explainer"), dict):
+        report_data["explainer"]["body"] = fixed["explainer_body"]
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--episode", required=True, help="fetch_rss.py 출력 JSON 경로")
@@ -1033,3 +1238,5 @@ if __name__ == "__main__":
         print(f"✓ {args.out}")
     else:
         print(payload)
+
+

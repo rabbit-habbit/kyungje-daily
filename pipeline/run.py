@@ -624,6 +624,7 @@ def run(
     dry_run_push: bool = False,
     notify: bool = True,
     force: bool = False,
+    revise: bool = True,
 ) -> dict | None:
     now = _kst_now()
     date_str = now.strftime("%Y-%m-%d")
@@ -725,45 +726,53 @@ def run(
         report_data.get("news_cards") or [], date_str
     )
 
-    # 4-1) 권유 투 점검. 발행을 막지는 않고 드러내기만 한다.
-    note_issues = _lint_group_note(
-        report_data.get("group_note") or "",
-        [n for _, n in sm.recent_group_notes(limit=5, exclude_date=date_str)],
-    )
-    if note_issues:
-        logger.warning("  ⚠️  그룹톡 멘트 마무리 점검:")
-        for msg in note_issues:
-            logger.warning("       %s", msg)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::warning title=그룹톡 멘트 마무리::{' / '.join(note_issues)}", flush=True)
+    # 4-1) 글 점검. 발행을 막지는 않는다.
+    #
+    # 린트는 다 쓰고 난 뒤에 돈다. 그래서 경고를 사람에게 띄워봐야 이미 늦다
+    # (2026-11-30 대표님 지적: "이미 발행되고 경고문구가 나한테 떠봤자").
+    # 경고를 모델에게 돌려주고 그 자리만 고쳐 받는다. 한 번까지만.
+    def _writing_lints() -> dict[str, list[str]]:
+        return {
+            "그룹톡 멘트 마무리": _lint_group_note(
+                report_data.get("group_note") or "",
+                [n for _, n in sm.recent_group_notes(limit=5, exclude_date=date_str)],
+            ),
+            "권유 투 표현": [f'{w} - "{b}"' for w, b in _lint_pushy(report_data)],
+            "종결어미 쏠림": _lint_para_tails(report_data) + _lint_endings(report_data),
+            "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
+        }
 
-    pushy = _lint_pushy(report_data)
-    if pushy:
-        logger.warning("  ⚠️  권유 투로 읽힐 표현 %d건:", len(pushy))
-        for where, bad in pushy:
-            logger.warning("       %s - \"%s\"", where, bad)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            detail = ", ".join(f"{w}:{b}" for w, b in pushy)
-            print(f"::warning title=권유 투 표현 {len(pushy)}건::{detail}", flush=True)
-    endings = _lint_para_tails(report_data) + _lint_endings(report_data)
-    if endings:
-        logger.warning("  ⚠️  종결어미가 한쪽으로 쏠린 곳 %d건:", len(endings))
-        for msg in endings:
-            logger.warning("       %s", msg)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(
-                f"::warning title=종결어미 쏠림 {len(endings)}건::{' / '.join(endings)}",
-                flush=True,
-            )
+    def _report(groups: dict[str, list[str]]) -> None:
+        for title, msgs in groups.items():
+            if not msgs:
+                continue
+            logger.warning("  ⚠️  %s %d건:", title, len(msgs))
+            for msg in msgs:
+                logger.warning("       %s", msg)
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"::warning title={title} {len(msgs)}건::{' / '.join(msgs)}", flush=True)
 
-    flat = _lint_flat_closing(report_data) + _lint_closing_tic(report_data)
-    if flat:
-        logger.warning("  ⚠️  독자를 바깥에 두고 닫은 곳 %d건:", len(flat))
-        for msg in flat:
-            logger.warning("       %s", msg)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::warning title=맺음 점검 {len(flat)}건::{' / '.join(flat)}", flush=True)
+    groups = _writing_lints()
+    flat_issues = [m for msgs in groups.values() for m in msgs]
 
+    if flat_issues and revise:
+        logger.info("글 점검 %d건 - 모델에게 그 자리만 고쳐달라고 한다", len(flat_issues))
+        for msg in flat_issues:
+            logger.info("       %s", msg)
+        fixed, why = sm.revise(report_data, flat_issues)
+        logger.info("교열 결과: %s", why)
+        if why == "교열 반영":
+            sm.apply_revision(report_data, fixed)
+            after = _writing_lints()
+            left = sum(len(v) for v in after.values())
+            logger.info("교열 뒤 남은 지적: %d건 (고치기 전 %d건)", left, len(flat_issues))
+            groups = after
+        elif os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=교열 미반영::{why}", flush=True)
+
+    _report(groups)
+
+    # 팔로업 누락은 교열으로 못 고친다. 없는 뉴스를 지어내게 되기 때문이다.
     missed = _lint_followup_missed(fu_due, report_data)
     if missed:
         logger.warning("  ⚠️  예고해놓고 안 다룬 팔로업 %d건:", len(missed))
@@ -880,6 +889,8 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run-push", action="store_true", help="git 변경사항 확인만")
     parser.add_argument("--no-notify", action="store_true", help="카카오톡 알림 비활성화")
     parser.add_argument("--force", action="store_true", help="오늘 보고서가 이미 있어도 재생성")
+    parser.add_argument("--no-revise", action="store_true",
+                        help="글 점검에 걸려도 교열 재호출을 하지 않음 (API 1회 절약)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -891,6 +902,7 @@ if __name__ == "__main__":
             push=args.push,
             dry_run_push=args.dry_run_push,
             notify=not args.no_notify,
+            revise=not args.no_revise,
             force=args.force,
         )
     except Exception as exc:
