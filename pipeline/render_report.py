@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -46,6 +47,30 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES_DIR = ROOT / "templates"
 DOCS_DIR = ROOT / "docs"
+
+
+# 모델이 표에 붙여 보내는 inline style을 걷어낸다.
+#
+# 같은 프롬프트인데도 어떤 날은 <table style="border:1px solid #ccc ...">로,
+# 어떤 날은 맨 <table>로 온다. 맨 표가 오는 날은 브라우저 기본값으로 떨어져
+# 모바일에서 열이 눌리고 낱말이 쪼개졌다 (2026-11-30 대표님 제보).
+#
+# 모델에게 스타일을 붙이라고 시키는 대신 반대로 간다. 붙여 와도 벗기고,
+# 모양은 템플릿 <style>의 table 규칙 한 곳에서만 정한다. 그래야 어느 날 와도
+# 같은 표가 되고, 나중에 모양을 바꿀 때 고칠 자리도 한 곳이다.
+#
+# 인라인 공유본(build_inline)은 이 단계 뒤에 premailer를 돌리므로, 벗겨낸
+# 자리에 템플릿 규칙이 그대로 다시 박힌다. 순서가 바뀌면 안 된다.
+_TABLE_TAG_RE = re.compile(r"<(table|thead|tbody|tfoot|tr|th|td)\b([^>]*)>", re.I)
+_STYLE_ATTR_RE = re.compile(r"""\s*style\s*=\s*("[^"]*"|'[^']*')""", re.I)
+
+
+def strip_table_styles(html: str) -> str:
+    def _repl(m: re.Match) -> str:
+        tag, attrs = m.group(1), m.group(2)
+        return f"<{tag}{_STYLE_ATTR_RE.sub('', attrs)}>"
+
+    return _TABLE_TAG_RE.sub(_repl, html)
 
 
 def _make_env() -> Environment:
@@ -65,7 +90,7 @@ def render(context: dict, mode: str = "full") -> str:
     """
     env = _make_env()
     tmpl = env.get_template("report.html.j2")
-    return tmpl.render(mode=mode, **context)
+    return strip_table_styles(tmpl.render(mode=mode, **context))
 
 
 def save(
