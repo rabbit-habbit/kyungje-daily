@@ -1195,6 +1195,36 @@ def revise(
     return fixed, "교열 반영"
 
 
+def revert_targets(report_data: dict, snapshot: dict, targets: list[str]) -> None:
+    """교열이 더 나쁘게 만든 항목만 원래 글로 되돌린다.
+
+    교열은 전체 지적 수를 줄이면서 한 항목을 악화시킬 수 있다. 2026-11-30에
+    실제로 그랬다 - 총 7건을 6건으로 줄이면서 그룹톡 멘트의 느낌표를 마침표로
+    바꿨다. 총합만 보면 통과한다. 그래서 항목 단위로 되돌린다.
+
+    targets: "group_note" | "insight" | "explainer" | "cardN" (0-base)
+    """
+    cards = report_data.get("news_cards") or []
+    snap_by_i = {c["i"]: c for c in snapshot.get("news_cards", []) if "i" in c}
+    for t in targets:
+        if t == "group_note":
+            report_data["group_note"] = snapshot.get("group_note", report_data.get("group_note"))
+        elif t == "insight":
+            report_data["insight"] = snapshot.get("insight", report_data.get("insight"))
+        elif t == "explainer":
+            if isinstance(report_data.get("explainer"), dict) and "explainer_body" in snapshot:
+                report_data["explainer"]["body"] = snapshot["explainer_body"]
+        elif t.startswith("card"):
+            try:
+                i = int(t[4:])
+            except ValueError:
+                continue
+            old = snap_by_i.get(i)
+            if old and 0 <= i < len(cards):
+                cards[i]["body"] = list(old["body"])
+                cards[i]["why_for_workers"] = old["why_for_workers"]
+
+
 def apply_revision(report_data: dict, fixed: dict) -> None:
     """교열 결과를 report_data에 덮어쓴다. 글 부분만, 보낸 카드만 바뀐다."""
     cards = report_data.get("news_cards") or []

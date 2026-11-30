@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import os
@@ -742,6 +743,28 @@ def run(
             "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
         }
 
+    def _by_target(groups: dict[str, list[str]]) -> dict[str, int]:
+        """지적을 가리키는 대상별로 센다. 교열 전후를 항목 단위로 비교하려는 것.
+
+        2026-11-30: 교열이 전체 건수는 7 -> 6으로 줄이면서 그룹톡 멘트는
+        "짚어봤습니다!"에서 "짚어봤습니다."로 **더 나쁘게** 바꿨다. 총합만
+        보면 통과한다. 그래서 항목별로 본다.
+        """
+        counts: dict[str, int] = {}
+        for title, msgs in groups.items():
+            for msg in msgs:
+                if title == "그룹톡 멘트 마무리":
+                    key = "group_note"
+                elif msg.startswith("explainer"):
+                    key = "explainer"
+                elif msg.startswith("insight"):
+                    key = "insight"
+                else:
+                    m = re.match(r"뉴스(\d+)", msg)
+                    key = f"card{int(m.group(1)) - 1}" if m else "_global"
+                counts[key] = counts.get(key, 0) + 1
+        return counts
+
     def _report(groups: dict[str, list[str]]) -> None:
         for title, msgs in groups.items():
             if not msgs:
@@ -759,11 +782,20 @@ def run(
         logger.info("글 점검 %d건 - 모델에게 그 자리만 고쳐달라고 한다", len(flat_issues))
         for msg in flat_issues:
             logger.info("       %s", msg)
+        snapshot = copy.deepcopy(sm._writing_surface(report_data))
+        before_counts = _by_target(groups)
         fixed, why = sm.revise(report_data, flat_issues)
         logger.info("교열 결과: %s", why)
         if why == "교열 반영":
             sm.apply_revision(report_data, fixed)
             after = _writing_lints()
+            # 항목별로 더 나빠진 곳은 원래 글로 되돌린다.
+            worse = [k for k, n in _by_target(after).items()
+                     if n > before_counts.get(k, 0)]
+            if worse:
+                logger.warning("교열이 더 나쁘게 만든 곳 - 되돌린다: %s", ", ".join(worse))
+                sm.revert_targets(report_data, snapshot, worse)
+                after = _writing_lints()
             left = sum(len(v) for v in after.values())
             logger.info("교열 뒤 남은 지적: %d건 (고치기 전 %d건)", left, len(flat_issues))
             groups = after
@@ -801,7 +833,10 @@ def run(
     # 4a) 그룹톡 멘트를 docs/로 저장.
     # publ-post.yml은 daily.yml과 별개 실행 = 별도 checkout이라, out_dir의 중간 JSON은
     # 보이지 않는다. docs/는 git commit 대상이므로 여기 두면 다음 워크플로우가 읽는다.
-    group_note = (summary.get("group_note") or "").strip()
+    # ★ summary가 아니라 report_data에서 가져온다. summary는 교열 전 원고라
+    #   여기서 읽으면 교열 결과가 그룹톡에는 영영 반영되지 않는다.
+    #   그룹톡으로 실제 나가는 건 이 meta.json이다 (2026-11-30에 잡은 버그).
+    group_note = (report_data.get("group_note") or "").strip()
     meta_path = ROOT / "docs" / "archive" / f"{date_str}-meta.json"
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     _trig = report_data.get("trigger")

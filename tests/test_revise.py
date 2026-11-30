@@ -140,3 +140,42 @@ def test_보낸_카드만_덮어쓴다():
     assert rd["news_cards"][0]["body"] == BASE["news_cards"][0]["body"], "안 보낸 카드가 바뀌었다"
     assert rd["news_cards"][1]["body"] == ["고쳐진 2번"]
     assert rd["explainer"]["body"] == "새 기초다지기"
+
+
+# ── 더 나빠진 항목은 되돌린다 ────────────────────────────
+
+def test_악화된_항목만_되돌린다():
+    """교열은 총 건수를 줄이면서 한 항목을 더 나쁘게 만들 수 있다.
+
+    2026-11-30에 실제로 그랬다. 총 7건을 6건으로 줄이면서 그룹톡 멘트의
+    "짚어봤습니다!"를 "짚어봤습니다."로 바꿨다. 총합만 보면 통과한다.
+    """
+    rd = _rd()
+    snapshot = sm._writing_surface(rd)
+
+    rd["group_note"] = "같이 짚어봤습니다."          # 악화
+    rd["news_cards"][1]["body"] = ["주담대가 4.98%입니다."]  # 개선
+
+    sm.revert_targets(rd, snapshot, ["group_note"])
+    assert rd["group_note"] == BASE["group_note"], "멘트를 안 되돌렸다"
+    assert rd["news_cards"][1]["body"] == ["주담대가 4.98%입니다."], "멀쩡한 카드까지 되돌렸다"
+
+
+def test_카드와_기초다지기도_되돌린다():
+    rd = _rd()
+    snapshot = sm._writing_surface(rd)
+    rd["news_cards"][0]["why_for_workers"] = "망친 문장"
+    rd["explainer"]["body"] = "망친 설명"
+    sm.revert_targets(rd, snapshot, ["card0", "explainer"])
+    assert rd["news_cards"][0]["why_for_workers"] == BASE["news_cards"][0]["why_for_workers"]
+    assert rd["explainer"]["body"] == BASE["explainer"]["body"]
+
+
+def test_meta가_교열_뒤_멘트를_쓴다():
+    """그룹톡으로 실제 나가는 건 meta.json이다. 여기가 summary를 읽고 있었다."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "run.py"
+    text = src.read_text(encoding="utf-8")
+    assert 'group_note = (report_data.get("group_note") or "").strip()' in text
+    assert 'group_note = (summary.get("group_note") or "").strip()' not in text
