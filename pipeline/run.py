@@ -339,6 +339,93 @@ def _lint_group_note(note: str, recent: list[str]) -> list[str]:
     return out
 
 
+# 본문 어미가 한 가지로 쏠리는 것을 잡는다.
+#
+# 2026-11-30 초안이 한 카드 안에서 "넘었어요 / 기록했고요 / 불어났어요 /
+# 있어요 / 달해요 / 돼요"로 흘러 대표님이 14군데를 고쳤다. 고친 방향은 전부
+# 같았고(해요체 -> 합니다체·느낌표), 반대 방향은 한 번도 없었다.
+#
+# 프롬프트에도 넣었지만 프롬프트는 날마다 지켜진다는 보장이 없다. 세는 일은
+# 기계가 더 잘한다. 막지 않고 보이게만 한다.
+_ENDING_PATTERNS = [
+    ("해요체", ("어요", "에요", "예요", "아요", "해요", "돼요", "죠")),
+    ("합니다체", ("습니다", "ㅂ니다", "입니다")),
+]
+
+
+def _ending_kind(sentence: str) -> str | None:
+    """문장 하나의 종결 갈래. 판단이 안 서면 None (세지 않는다)."""
+    body = sentence.strip().rstrip("!?.…\"'’”")
+    if not body:
+        return None
+    for kind, tails in _ENDING_PATTERNS:
+        if body.endswith(tails):
+            return kind
+    return None
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _lint_endings(report_data: dict) -> list[str]:
+    """한 카드 안에서 같은 종결이 세 문장 연속이면 알린다."""
+    out = []
+
+    def check(where: str, paragraphs) -> None:
+        if isinstance(paragraphs, str):
+            paragraphs = [paragraphs]
+        if not paragraphs:
+            return
+        kinds = []
+        for para in paragraphs:
+            if not isinstance(para, str):
+                continue
+            for sent in _SENT_SPLIT_RE.split(para):
+                k = _ending_kind(sent)
+                if k:
+                    kinds.append((k, sent.strip()))
+        run_kind, run_sents = None, []
+        for kind, sent in kinds + [(None, "")]:
+            if kind == run_kind:
+                run_sents.append(sent)
+                continue
+            if run_kind and len(run_sents) >= 3:
+                tail = " / ".join(x[-12:] for x in run_sents[:4])
+                out.append(f"{where} - {run_kind} {len(run_sents)}문장 연속: {tail}")
+            run_kind, run_sents = kind, [sent]
+
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        check(f"뉴스{i}.body", card.get("body"))
+        check(f"뉴스{i}.why", card.get("why_for_workers"))
+    exp = report_data.get("explainer") or {}
+    if isinstance(exp, dict):
+        check("explainer", exp.get("body"))
+    return out
+
+
+# 독자를 바깥에 두고 끝내는 맺음. 2026-11-06 그룹톡에서 먼저 나왔고
+# 2026-11-30 본문에서 같은 수정이 다섯 번 더 나왔다.
+_FLAT_CLOSERS = [
+    "지켜보면 돼요", "지켜보면 됩니다", "도움이 돼요", "도움이 됩니다",
+    "포인트예요", "포인트입니다", "의미 있어요", "의미가 있어요",
+]
+
+
+def _lint_flat_closing(report_data: dict) -> list[str]:
+    """why_for_workers가 중립 사실로 조용히 닫히는 것을 잡는다."""
+    out = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        why = card.get("why_for_workers")
+        if isinstance(why, (list, tuple)):
+            why = " ".join(x for x in why if isinstance(x, str))
+        if not isinstance(why, str):
+            continue
+        for bad in _FLAT_CLOSERS:
+            if bad in why:
+                out.append(f'뉴스{i}.why - "{bad}" → "같이 ~하자"나 "~될 거예요!"로')
+    return out
+
+
 def _lint_pushy(report_data: dict) -> list[tuple[str, str]]:
     """발행물 본문에서 권유 투를 찾아낸다.
 
@@ -539,6 +626,25 @@ def run(
         if os.environ.get("GITHUB_ACTIONS") == "true":
             detail = ", ".join(f"{w}:{b}" for w, b in pushy)
             print(f"::warning title=권유 투 표현 {len(pushy)}건::{detail}", flush=True)
+    endings = _lint_endings(report_data)
+    if endings:
+        logger.warning("  ⚠️  종결어미가 한쪽으로 쏠린 곳 %d건:", len(endings))
+        for msg in endings:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(
+                f"::warning title=종결어미 쏠림 {len(endings)}건::{' / '.join(endings)}",
+                flush=True,
+            )
+
+    flat = _lint_flat_closing(report_data)
+    if flat:
+        logger.warning("  ⚠️  독자를 바깥에 두고 닫은 곳 %d건:", len(flat))
+        for msg in flat:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=맺음 점검 {len(flat)}건::{' / '.join(flat)}", flush=True)
+
     if save_intermediate:
         (out_dir / "report_data.json").write_text(
             json.dumps(report_data, ensure_ascii=False, indent=2), encoding="utf-8"
