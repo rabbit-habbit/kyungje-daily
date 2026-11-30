@@ -210,3 +210,28 @@ def test_마무리를_단어가_아니라_자세로_적어뒀다():
     text = src.read_text(encoding="utf-8")
     assert "최대 2개" in text
     assert "닫는 동작을 하나로 고정하면 그게 무엇이든 틱이 된다" in text
+
+
+def test_why는_문단이_하나라서_규칙이_따로다():
+    """2026-11-30 재발행에서 교열 뒤 남은 지적 4건이 전부 why였다.
+
+    body는 문단이 2~3개라 "문단 끝을 바꿔라"가 통하지만, why는 한 덩어리라
+    끝이 한 곳뿐이다. 거기만 바꾸면 앞에 해요체 3~4문장이 그대로 남는다.
+    """
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "여기는 문단이 하나다" in text
+    assert "마지막 문장과 중간 한 문장" in text
+    # 교열 쪽에도 같은 안내가 있어야 한다. 한쪽만 알면 교열이 못 고친다.
+    assert '"뉴스N.why"로 걸린 것은 문단이 하나입니다' in text
+
+
+def test_교열이_느낌표를_떼지_않도록_적어뒀다():
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "느낌표를 떼지 마세요" in text
+    assert "금지 목록 안에서" in text
