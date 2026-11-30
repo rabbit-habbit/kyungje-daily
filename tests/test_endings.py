@@ -79,3 +79,21 @@ def test_수정_전후가_프롬프트에_남아있다():
     assert "같이 지켜보자구요" in text
     assert "같은 종결어미를 세 문장 연속" in text
     assert "증안펀드" in text, "용어 풀이 사례가 빠졌다"
+
+
+def test_뉴스_순서가_체감도_기준이다():
+    """2026-11-30에 고정 배치(T1→W1→T2...)를 걷어내고 체감도 순으로 바꿨다.
+
+    그날 모델이 낸 순서는 규칙과 정반대였는데(W→T→W→T→W), 대표님은 그걸
+    고치는 대신 규칙 쪽을 바꿨다. 출처는 독자가 모르는 정보라서다.
+    """
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "pipeline" / "summarize.py"
+    text = src.read_text(encoding="utf-8")
+    assert "T1 → W1 → T2" not in text, "고정 배치 규칙이 남아있다"
+    # 대표님이 직접 매긴 순서가 유일한 기준점이다. 이게 빠지면 취향 싸움이 된다.
+    for item in ("코스피 5000선 회복", "주담대 금리 5% 돌파", "야간근무 권고안"):
+        assert item in text, f"11/30 기준 예시에서 {item}이 빠졌다"
+    assert "오늘 움직였는가" in text
+    assert "몇 명에게 해당하는가" in text
