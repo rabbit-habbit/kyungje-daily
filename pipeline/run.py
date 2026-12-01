@@ -406,7 +406,38 @@ def _lint_para_tails(report_data: dict) -> list[str]:
                 f"뉴스{i}.body - 문단 {len(tails)}개가 전부 해요체로 닫힌다. "
                 f"끝 문장 하나는 합니다체로: \"{tails[-1][-16:]}\""
             )
+        # 반대쪽 쏠림. 2026-12-01에 다섯 장 15문단이 전부 합니다체로 닫혔다.
+        # 바닥만 재면 모델이 천장까지 올라간다는 걸 그날 알았다.
+        hap = [t for t in tails if _ending_kind(t) == "합니다체"]
+        if len(tails) >= 2 and len(hap) == len(tails):
+            out.append(
+                f"뉴스{i}.body - 문단 {len(tails)}개가 전부 합니다체로 닫힌다. "
+                f"하나는 해요체로 (어느 문단이든): \"{tails[-1][-16:]}\""
+            )
     return out
+
+
+def _lint_body_bang(report_data: dict) -> list[str]:
+    """뉴스 본문 전체에 느낌표가 하나도 없으면 알린다.
+
+    2026-12-01: 문단 끝이 전부 합니다체인 데다 느낌표가 0개라 더 딱딱해졌다.
+    카드 하나를 가리키는 지적이 아니라 지면 전체를 가리키므로, 메시지에
+    "뉴스"를 넣지 않는다 (_flagged_cards가 카드를 전부 보내도록).
+    """
+    bodies = []
+    for card in report_data.get("news_cards") or []:
+        body = card.get("body")
+        if isinstance(body, str):
+            body = [body]
+        for para in body or []:
+            if isinstance(para, str):
+                bodies.append(para)
+    if bodies and not any("!" in para for para in bodies):
+        return [
+            f"본문 {len(bodies)}문단 전체에 느낌표가 0개다. "
+            "놀랄 만한 숫자가 있는 자리에 1~2개 넣는다"
+        ]
+    return []
 
 
 def _lint_endings(report_data: dict) -> list[str]:
@@ -821,7 +852,11 @@ def run(
                 [n for _, n in sm.recent_group_notes(limit=5, exclude_date=date_str)],
             ),
             "권유 투 표현": [f'{w} - "{b}"' for w, b in _lint_pushy(report_data)],
-            "종결어미 쏠림": _lint_para_tails(report_data) + _lint_endings(report_data),
+            "종결어미 쏠림": (
+                _lint_para_tails(report_data)
+                + _lint_endings(report_data)
+                + _lint_body_bang(report_data)
+            ),
             "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
         }
 

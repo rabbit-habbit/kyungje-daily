@@ -7,7 +7,12 @@
 여기 박아두는 것은 규칙이 아니라 **그날의 초안과 수정본 그 자체**다.
 규칙은 바뀔 수 있어도 대표님이 실제로 무엇을 고쳤는지는 안 바뀐다.
 """
-from pipeline.run import _lint_endings, _lint_flat_closing
+from pipeline.run import (
+    _lint_body_bang,
+    _lint_endings,
+    _lint_flat_closing,
+    _lint_para_tails,
+)
 
 # 11/30 초안 중 1번 카드 (고치기 전)
 DRAFT_BODY = [
@@ -77,7 +82,9 @@ def test_수정_전후가_프롬프트에_남아있다():
     text = src.read_text(encoding="utf-8")
     # 근거가 사라지면 규칙은 취향 싸움이 된다.
     assert "같이 지켜보자구요" in text
-    assert "문단의 마지막 문장을 합니다체로 맺는다" in text
+    # 2026-12-01에 "최소 2개"(바닥)에서 "두 개까지"(천장)로 바꿨다.
+    assert "문단 끝 세 개 중 합니다체는 두 개까지다" in text
+    assert "하나는 해요체로" in text
     assert "증안펀드" in text, "용어 풀이 사례가 빠졌다"
 
 
@@ -235,3 +242,73 @@ def test_교열이_느낌표를_떼지_않도록_적어뒀다():
     text = src.read_text(encoding="utf-8")
     assert "느낌표를 떼지 마세요" in text
     assert "금지 목록 안에서" in text
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-01: 반대쪽 쏠림. "카드 하나에 최소 2개"라고 바닥만 정했더니
+# 다섯 장 15문단이 전부 합니다체로 닫혔다. 바닥만 재면 천장까지 올라간다.
+# ---------------------------------------------------------------------------
+
+# 그날 실제로 나간 문단 끝 열다섯 개
+PUBLISHED_1201 = [
+    ["역대 최대 실적입니다.", "넘긴 건 처음입니다.", "살펴봐야 할 지점입니다."],
+    ["내년 6월로 미뤄졌습니다.", "압력을 받고 있는 상황입니다.", "다시 튀길 수 있습니다."],
+    ["요동칠 수 있다는 우려 때문입니다.", "전세난이 번지는 구조입니다.", "지적도 나오고 있습니다."],
+    ["모두 12월 인상을 예상했습니다.", "금세 희석됩니다.", "새벽 4시에 나옵니다."],
+    ["비급여 미용 시장으로 가버리는 겁니다.", "도입한 상태입니다.", "판박이처럼 닮았습니다."],
+]
+
+
+def _bodies(bodies):
+    return {"news_cards": [{"body": b} for b in bodies]}
+
+
+def test_전부_합니다체면_카드마다_걸린다():
+    msgs = _lint_para_tails(_bodies(PUBLISHED_1201))
+    assert len(msgs) == 5
+    for i, m in enumerate(msgs, 1):
+        assert m.startswith(f"뉴스{i}.body")
+        assert "전부 합니다체" in m
+
+
+def test_셋_중_둘만_합니다체면_안_걸린다():
+    # 2026-11-30 대표님 수정본의 모양
+    ok = _bodies([["역대 최대 실적입니다.", "넘긴 건 처음이에요.", "살펴봐야 할 지점입니다."]])
+    assert _lint_para_tails(ok) == []
+
+
+def test_전부_해요체도_여전히_걸린다():
+    flat = _bodies([["실적이에요.", "처음이에요.", "지점이에요."]])
+    msgs = _lint_para_tails(flat)
+    assert len(msgs) == 1 and "전부 해요체" in msgs[0]
+
+
+def test_느낌표로_닫힌_문단은_딱딱한_쪽으로_안_센다():
+    # 해요체 + 느낌표는 합니다체가 아니다. 상한 린트에 걸리지 않아야 한다.
+    ok = _bodies([["실적입니다.", "처음입니다.", "불을 붙였어요!"]])
+    assert _lint_para_tails(ok) == []
+
+
+def test_본문_느낌표_0개면_걸린다():
+    msgs = _lint_body_bang(_bodies(PUBLISHED_1201))
+    assert len(msgs) == 1
+    assert "15문단" in msgs[0]
+    # 지면 전체를 가리키는 지적이라 카드를 특정하는 말이 없어야 한다
+    # (_flagged_cards가 다섯 장 전부 보내도록)
+    assert "뉴스" not in msgs[0]
+
+
+def test_본문에_느낌표_하나라도_있으면_안_걸린다():
+    ok = _bodies([["역대 최대 실적입니다!", "처음이에요.", "지점입니다."]])
+    assert _lint_body_bang(ok) == []
+
+
+def test_느낌표_린트는_카드가_없으면_조용하다():
+    assert _lint_body_bang({"news_cards": []}) == []
+    assert _lint_body_bang({}) == []
+
+
+def test_느낌표_0개_지적은_카드_전부를_가리킨다():
+    from pipeline.summarize import _flagged_cards
+    msgs = _lint_body_bang(_bodies(PUBLISHED_1201))
+    assert _flagged_cards(msgs, 5) == [0, 1, 2, 3, 4]
