@@ -11,6 +11,7 @@ from pipeline.run import (
     _lint_body_bang,
     _lint_endings,
     _lint_flat_closing,
+    _lint_insight_closing,
     _lint_para_tails,
 )
 
@@ -312,3 +313,69 @@ def test_느낌표_0개_지적은_카드_전부를_가리킨다():
     from pipeline.summarize import _flagged_cards
     msgs = _lint_body_bang(_bodies(PUBLISHED_1201))
     assert _flagged_cards(msgs, 5) == [0, 1, 2, 3, 4]
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-01: why 마무리 린트가 "금지 문구 목록"이라 목록에 없는 말은 통과했다.
+# "읽어두셔야 합니다." / "생긴 셈입니다." / "빨라질 수 있습니다." 셋 다 통과.
+# 표현은 또 바뀐다. 세는 일은 안 바뀐다.
+# ---------------------------------------------------------------------------
+
+# 그날 실제로 나간 why 마무리 다섯 개
+WHY_CLOSINGS_1201 = [
+    "수출 호조는 코스피 반등의 근거가 돼요. 증안펀드 추가 증액 규모 확정 시점을 같이 챙겨보자구요!",
+    "이 수치가 주가 흐름과 직결되는 신호예요. 수출 전체가 흔들릴 수 있다는 리스크도 같이 읽어두셔야 합니다.",
+    "유가가 내려가면 기름값으로 옵니다. 내년 6월까지 긴 불확실성 구간이 생긴 셈입니다.",
+    "재건축 단지 주변 전세라면 영향을 받아요. 구역의 단지 규모를 확인해두시면 도움이 될 거예요.",
+    "건강보험료와 실손보험에 연결돼요. 결과가 어떻게 나오느냐에 따라 국내 논의가 빨라질 수 있습니다.",
+]
+
+
+def test_합니다체_마침표로_닫힌_why가_셋이면_걸린다():
+    rd = {"news_cards": [{"why_for_workers": w} for w in WHY_CLOSINGS_1201]}
+    msgs = _lint_flat_closing(rd)
+    hits = [m for m in msgs if "조용히 닫힌다" in m]
+    assert len(hits) == 1
+    # 걸린 카드 번호가 메시지에 들어 있어야 교열이 그 자리만 본다
+    for n in ("뉴스2", "뉴스3", "뉴스5"):
+        assert n in hits[0]
+    assert "뉴스1" not in hits[0] and "뉴스4" not in hits[0]
+
+
+def test_하나까지는_봐준다():
+    # 전부 느낌표로 닫게 만들면 그게 또 틱이 된다. 상한으로 쓴다.
+    rd = {"news_cards": [
+        {"why_for_workers": "앞문장이에요. 같이 챙겨보자구요!"},
+        {"why_for_workers": "앞문장이에요. 도움이 될 거예요!"},
+        {"why_for_workers": "앞문장이에요. 생긴 셈입니다."},
+    ]}
+    assert [m for m in _lint_flat_closing(rd) if "조용히 닫힌다" in m] == []
+
+
+def test_금지_문구_목록도_그대로_작동한다():
+    rd = {"news_cards": [{"why_for_workers": "그래서 지켜보면 돼요."}]}
+    assert any("지켜보면 돼요" in m for m in _lint_flat_closing(rd))
+
+
+def test_인사이트_끝_두_문장이_둘_다_합니다체면_걸린다():
+    rd = {"insight": (
+        "오늘은 두 얼굴이 드러난 하루라는 거예요. "
+        "수출은 웃었지만 유가 불확실성은 커지고 있습니다. "
+        "그 열기가 물가와 금리를 자극하는 양면을 가지고 있습니다. "
+        "12/9 FOMC 이후 어떻게 바뀌는지가 연말의 핵심 변수입니다."
+    )}
+    msgs = _lint_insight_closing(rd)
+    assert len(msgs) == 1 and "끝 두 문장" in msgs[0]
+
+
+def test_인사이트_마지막이_해요체면_안_걸린다():
+    rd = {"insight": (
+        "수출은 웃었지만 유가 불확실성은 커지고 있습니다. "
+        "결국 12/9 FOMC가 연말의 갈림길이 되겠어요!"
+    )}
+    assert _lint_insight_closing(rd) == []
+
+
+def test_인사이트가_한_문장이면_조용하다():
+    assert _lint_insight_closing({"insight": "한 문장입니다."}) == []
+    assert _lint_insight_closing({}) == []

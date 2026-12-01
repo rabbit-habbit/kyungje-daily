@@ -519,8 +519,21 @@ def _lint_closing_tic(report_data: dict) -> list[str]:
 
 
 def _lint_flat_closing(report_data: dict) -> list[str]:
-    """why_for_workers가 중립 사실로 조용히 닫히는 것을 잡는다."""
+    """why_for_workers가 중립 사실로 조용히 닫히는 것을 잡는다.
+
+    두 가지를 본다.
+
+    1. **금지 문구** (`_FLAT_CLOSERS`). 2026-11-06에 실제로 걸러진 말들이다.
+    2. **합니다체 + 마침표로 닫힌 why의 개수.** 2026-12-01에 1번이 문구 목록이라
+       "읽어두셔야 합니다." / "생긴 셈입니다." / "빨라질 수 있습니다."가 셋 다
+       통과했다. 목록에 없는 말이었기 때문이다. 표현은 또 바뀐다. 세는 일은
+       안 바뀐다 - "~보세요!"를 세서 잡았던 것과 같은 자리다.
+
+    상한으로 쓴다. 다섯 개 중 하나까지는 봐준다. 전부 느낌표로 닫게 만들면
+    그게 또 틱이 되고, 그 쏠림은 `_lint_closing_tic`이 따로 본다.
+    """
     out = []
+    flat_cards = []
     for i, card in enumerate(report_data.get("news_cards") or [], 1):
         why = card.get("why_for_workers")
         if isinstance(why, (list, tuple)):
@@ -530,7 +543,37 @@ def _lint_flat_closing(report_data: dict) -> list[str]:
         for bad in _FLAT_CLOSERS:
             if bad in why:
                 out.append(f'뉴스{i}.why - "{bad}" → "같이 ~하자"나 "~될 거예요!"로')
+        tail = _para_tail(why)
+        if tail.endswith(".") and _ending_kind(tail) == "합니다체":
+            flat_cards.append((i, tail))
+    if len(flat_cards) > 1:
+        where = ", ".join(f'뉴스{i}("{t[-14:]}")' for i, t in flat_cards)
+        out.append(
+            f"why 마무리 {len(flat_cards)}개가 합니다체 마침표로 조용히 닫힌다 "
+            f"- {where}. 하나만 남기고 느낌표나 해요체로"
+        )
     return out
+
+
+def _lint_insight_closing(report_data: dict) -> list[str]:
+    """한줄 인사이트의 끝 두 문장이 둘 다 합니다체면 알린다.
+
+    규칙은 "끝에서 두 번째를 합니다체로"다. 마지막까지 합니다체면 변주가 아니라
+    그냥 합니다체 두 번이고, 지면의 마지막 문장이라 그 톤이 제일 오래 남는다.
+    """
+    insight = report_data.get("insight")
+    if not isinstance(insight, str) or not insight.strip():
+        return []
+    sents = [x.strip() for x in _SENT_SPLIT_RE.split(insight) if x.strip()]
+    if len(sents) < 2:
+        return []
+    last, prev = sents[-1], sents[-2]
+    if _ending_kind(last) == "합니다체" and _ending_kind(prev) == "합니다체":
+        return [
+            f'insight - 끝 두 문장이 둘 다 합니다체다: "{prev[-14:]}" / '
+            f'"{last[-14:]}". 마지막은 해요체나 느낌표로'
+        ]
+    return []
 
 
 _FU_STOPWORDS = {
@@ -720,7 +763,11 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
             + _lint_endings(report_data)
             + _lint_body_bang(report_data)
         ),
-        "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
+        "맺음 점검": (
+            _lint_flat_closing(report_data)
+            + _lint_closing_tic(report_data)
+            + _lint_insight_closing(report_data)
+        ),
     }
 
 
