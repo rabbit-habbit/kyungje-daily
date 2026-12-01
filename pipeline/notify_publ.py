@@ -36,8 +36,6 @@ DEFAULT_ROOM_URL = (
     "https://console.publ.biz/channels/L2NoYW5uZWxzLzIzMDY0"
     "/p-apps/D00003/chat/group/basic/rooms/bbe171db-83d3-42b1-8cc2-041d5dc0e395"
 )
-PAGES_BASE = "https://rabbit-habbit.github.io/kyungje-daily"
-
 KST = timezone(timedelta(hours=9))
 WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"]
 

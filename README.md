@@ -94,10 +94,17 @@ python pipeline/summarize.py \
 0 9 * * 1-5 cd /path/to/kyungje-daily && .venv/bin/python pipeline/run.py --push
 ```
 
-## GitHub Pages
+## GitHub Pages (닫혀 있음)
 
-- Settings → Pages에서 `Branch: main / Folder: /docs` 활성화
-- URL: https://rabbit-habbit.github.io/kyungje-daily/
+공개 Pages는 2026-08-19에 닫았다. `https://rabbit-habbit.github.io/kyungje-daily/`는
+지금 404다. 구독자에게 가는 링크는 워커의 **서명 URL**이다
+(`pipeline/signed_link.py` → `economy-proxy.rabbit-habbit.workers.dev/brief/k/<날짜>`).
+워커는 Pages가 아니라 `raw.githubusercontent.com`에서 `docs/archive/`를 직접 읽는다.
+
+`Deploy Pages` 워크플로는 2026-12-01에 껐다. 저장소에 Pages가 꺼져 있어서
+설정 단계에서 바로 실패했고, 조회한 40회가 전부 실패였다. 그 40회 동안 브리핑은
+하루도 안 빠졌다. 매일 뜨는 빨간 X가 진짜 실패를 가리는 쪽이 더 비쌌다.
+되살리려면 `gh workflow enable pages.yml`.
 
 ## 카톡 토큰 재발급 (약 2개월마다)
 

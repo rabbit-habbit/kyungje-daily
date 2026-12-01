@@ -41,22 +41,14 @@ WEEKDAYS_KR = ["월", "화", "수", "목", "금", "토", "일"]
 DOMESTIC_KEYS = ["usd_krw", "kospi", "kr_10y"]
 WORLD_KEYS = ["sp500", "dow", "wti", "gold_krw_g"]
 
+# ★ 공개 Pages는 2026-08-19에 닫혔다. 이 주소로는 아무것도 서빙되지 않는다
+#   (지금 열면 404). 남겨둔 이유는 하나뿐이다 - build_inline()에 상대경로
+#   해석용 기준 주소가 필요한데, 실제로 변환 결과에 이 주소가 남지는 않는다
+#   (발행물 docs/ 전체에 github.io 참조 0건). 구독자에게 가는 링크는
+#   워커의 서명 URL이다 (signed_link.signed_brief_url).
+#   2026-12-01: 이 상수를 쓰던 _archive_urls()는 호출처가 없어 지웠고,
+#   매일 실패하던 Deploy Pages 워크플로도 껐다.
 PAGES_BASE = "https://rabbit-habbit.github.io/kyungje-daily"
-# latest.html / share.html은 매일 덮어쓰므로 카톡으로는 영구 archive URL을 보냄
-# (어제 받은 카톡 링크를 클릭하면 어제 보고서가 그대로 보이도록)
-
-
-def _archive_urls(date_str: str) -> tuple[str, str]:
-    """그 날짜 영구 archive URL (full, share-inline).
-
-    공유용은 인라인 강화 버전(-share-inline.html)으로 연결 —
-    블로그·티스토리에 그대로 붙여넣기 가능한 self-contained 스타일.
-    원본 -share.html도 배포하되 카톡 링크는 인라인 버전.
-    """
-    return (
-        f"{PAGES_BASE}/archive/{date_str}.html",
-        f"{PAGES_BASE}/archive/{date_str}-share-inline.html",
-    )
 
 
 # ── 시간 / 표시 ─────────────────────────────────────────────────────
