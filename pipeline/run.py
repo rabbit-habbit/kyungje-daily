@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import argparse
 import copy
+import itertools
 import json
 import logging
 import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -594,6 +596,79 @@ def _lint_followup_missed(due_items: list[dict], report_data: dict) -> list[str]
     return out
 
 
+# ── 겹침 점검 ───────────────────────────────────────────────────────
+#
+# 2026-12-01 대표님: "5개가 서로 겹치는건 없어야한다". 그날 1번 "코스피 나흘째
+# 상승"의 본문이 반등 배경으로 "역대 최대 반도체 수출 발표"를 들었고, 그게
+# 2번 카드의 제목이었다. 2번의 why는 거꾸로 "수출 호조는 코스피 반등의 근거"로
+# 닫았다. 한 사건을 두 칸에 나눠 쓴 것이고, 독자는 두 번째 칸에서 "아까 봤는데"가
+# 된다. 다섯 칸짜리 지면에서 한 칸을 잃는 셈이다.
+#
+# 재는 방법은 하나다. **A 카드의 한 문장 안에 B 카드 제목의 낱말이 세 개 이상
+# 들어가는가.** 한 문장으로 좁히는 게 핵심이다. 카드 전체로 넓혀서 세봤더니
+# "미국"·"추가"처럼 그날 지면에 흩어진 말까지 세어 12/1 1번↔5번(코스피↔FOMC)도
+# 걸렸다. 그 둘은 분야만 같고 다른 사건이라 걸려서는 안 된다.
+#
+# ★ key_numbers에 같은 숫자가 있는지는 일부러 보지 않는다. 기준금리 3.25%처럼
+#   여러 카드에 맥락으로 정당하게 들어가는 숫자가 있어서 오탐이 더 많다.
+#   숫자 쪽 판단은 프롬프트(STEP 2-2)에 맡긴다.
+_OVERLAP_MIN_TERMS = 3
+_TITLE_TERM_RE = re.compile(r"[가-힣A-Za-z]{2,}")
+# 제목 끝의 서술어는 사건의 이름이 아니다 ("…인가 늦출 수 있어요"의 "있어요").
+_TITLE_PRED_TAILS = ("요", "다", "까", "죠", "네")
+
+
+def _title_terms(title: str) -> set[str]:
+    """제목에서 사건을 가리키는 낱말만."""
+    return {
+        t for t in _TITLE_TERM_RE.findall(title or "")
+        if not t.endswith(_TITLE_PRED_TAILS)
+    }
+
+
+def _card_sentences(card: dict) -> list[str]:
+    """카드 본문 + why를 문장 단위로. 한 문장 안의 겹침만 세기 위한 것이다."""
+    body = card.get("body")
+    if isinstance(body, str):
+        body = [body]
+    txt = " ".join(x for x in (body or []) if isinstance(x, str))
+    txt += " " + (card.get("why_for_workers") or "")
+    return [s for s in re.split(r"[.!?\n]", txt) if s.strip()]
+
+
+def _lint_card_overlap(report_data: dict) -> list[str]:
+    """다섯 장 중 두 장이 같은 사건을 다루면 알린다. 교열로는 못 고친다.
+
+    고치는 길은 한 장을 버리고 다른 뉴스로 채우는 것인데, 교열 단계는 글만
+    손대므로 여기서 지적하면 없는 뉴스를 지어내게 된다. _lint_followup_missed와
+    같은 이유로 _writing_lints_for에 넣지 않고 사람에게만 띄운다.
+    """
+    cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
+    if len(cards) < 2:
+        return []
+    terms = [_title_terms(c.get("title", "")) for c in cards]
+    # 그날 지면의 공통 어휘는 사건의 이름이 아니다. 제목 셋 이상에 나오면 뺀다.
+    seen = Counter(t for s in terms for t in s)
+    terms = [{t for t in s if seen[t] < 3} for s in terms]
+    sentences = [_card_sentences(c) for c in cards]
+
+    out = []
+    for i, j in itertools.combinations(range(len(cards)), 2):
+        best = (0, "", "", i)  # (낱말 수, 겹친 낱말, 그 문장, 쓴 카드)
+        for a, b in ((i, j), (j, i)):
+            for s in sentences[a]:
+                hit = sorted(t for t in terms[b] if t in s)
+                if len(hit) > best[0]:
+                    best = (len(hit), "·".join(hit), s.strip(), a)
+        if best[0] >= _OVERLAP_MIN_TERMS:
+            out.append(
+                f"뉴스{i + 1}·뉴스{j + 1}이 같은 사건으로 보인다 - "
+                f"뉴스{best[3] + 1}이 상대 제목의 말 {best[0]}개({best[1]})를 "
+                f'한 문장에 쓴다: "{best[2][:44]}"'
+            )
+    return out
+
+
 def _lint_pushy(report_data: dict) -> list[tuple[str, str]]:
     """발행물 본문에서 권유 투를 찾아낸다.
 
@@ -983,6 +1058,16 @@ def run(
         if (flat_issues and revise) else groups
 
     _report(groups)
+
+    # 다섯 장이 서로 겹치는지. 이것도 교열으로 못 고친다 - 한 장을 버리고
+    # 다른 뉴스로 채워야 하는 일이라 사람이 본다.
+    overlap = _lint_card_overlap(report_data)
+    if overlap:
+        logger.warning("  ⚠️  카드끼리 겹침 %d건:", len(overlap))
+        for msg in overlap:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=카드 겹침 {len(overlap)}건::{' / '.join(overlap)}", flush=True)
 
     # 팔로업 누락은 교열으로 못 고친다. 없는 뉴스를 지어내게 되기 때문이다.
     missed = _lint_followup_missed(fu_due, report_data)
