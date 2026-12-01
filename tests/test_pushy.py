@@ -61,10 +61,16 @@ def test_상품_블록은_대상이_아니다():
 def test_린트가_발행을_막지_않는다():
     """톤 판단에는 오탐이 있다. 오탐 하나로 브리핑이 안 나가는 게 더 큰 손해다."""
     import inspect
-    src = inspect.getsource(run_mod.run)
-    i = src.find("_lint_pushy")
-    assert i != -1, "run()에서 린트를 호출하지 않는다"
-    after = src[i:i + 700]
+    # 2026-12-01: 린트 묶음을 _writing_lints_for로 끌어올렸다 (revise_only가
+    # 같은 자를 쓰도록). 호출 자리는 옮겨가지만 "멈추게 하지 않는다"는 그대로다.
+    src = inspect.getsource(run_mod._writing_lints_for)
+    assert "_lint_pushy" in src, "린트 묶음에서 _lint_pushy를 부르지 않는다"
+    assert "raise" not in src and "sys.exit" not in src, "린트가 발행을 중단시킨다"
+    # 묶음을 실제로 부르는 자리도 run() 안에 있어야 한다.
+    run_src = inspect.getsource(run_mod.run)
+    i = run_src.find("_writing_lints_for")
+    assert i != -1, "run()에서 린트 묶음을 호출하지 않는다"
+    after = run_src[i:i + 700]
     assert "raise" not in after and "sys.exit" not in after, "린트가 발행을 중단시킨다"
 
 

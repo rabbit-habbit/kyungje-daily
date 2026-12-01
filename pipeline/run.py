@@ -646,6 +646,84 @@ def _by_target(groups: dict[str, list[str]]) -> dict[str, int]:
     return counts
 
 
+def _write_meta(report_data: dict, date_str: str) -> None:
+    """그룹톡 멘트와 트리거 기록. publ-post.yml이 읽는 파일이다.
+
+    ★ summary가 아니라 report_data에서 가져온다. summary는 교열 전 원고라
+      여기서 읽으면 교열 결과가 그룹톡에는 영영 반영되지 않는다
+      (2026-11-30에 잡은 버그).
+    """
+    group_note = (report_data.get("group_note") or "").strip()
+    meta_path = ROOT / "docs" / "archive" / f"{date_str}-meta.json"
+    meta_path.parent.mkdir(parents=True, exist_ok=True)
+    _trig = report_data.get("trigger")
+    meta_path.write_text(
+        json.dumps({
+            "date": date_str,
+            "group_note": group_note,
+            # 다음 발행이 주간 상한을 세려면 이 기록이 있어야 한다.
+            "trigger": ({"p": _trig["code"], "news_index": _trig["news_index"]}
+                        if _trig else None),
+        }, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    if group_note:
+        logger.info("  ✓ [meta] 그룹톡 멘트 %d자: %s", len(group_note), meta_path.name)
+    else:
+        logger.warning("  ! group_note 비어있음 - 그룹톡은 기본 문구만 발송됨")
+
+
+def _render_all(report_data: dict, date_str: str) -> None:
+    """full + share + share-inline 렌더와 저장."""
+    share_html: str | None = None
+    for mode in ("full", "share"):
+        html = render_report.render(report_data, mode=mode)
+        if mode == "share":
+            share_html = html
+        paths = render_report.save(
+            html, date_str, mode=mode, also_index=(mode == "full")
+        )
+        for label, p in paths.items():
+            try:
+                rel = p.relative_to(ROOT)
+            except ValueError:
+                rel = p
+            logger.info("  ✓ [%s] %s: %s", mode, label, rel)
+
+    # 4b) share.html → 인라인 강화 버전 저장 (블로그·티스토리 붙여넣기용, 카톡 링크 대상)
+    if share_html:
+        try:
+            inline_html = build_inline.build_inline(
+                share_html, base_url=f"{PAGES_BASE}/"
+            )
+            inline_path = ROOT / "docs" / "archive" / f"{date_str}-share-inline.html"
+            inline_path.write_text(inline_html, encoding="utf-8")
+            logger.info(
+                "  ✓ [share-inline] %s (%d KB)",
+                inline_path.relative_to(ROOT),
+                len(inline_html) // 1024,
+            )
+        except Exception as exc:
+            logger.warning("  ⚠️  인라인 변환 실패 (원본 share는 정상): %s", exc)
+
+
+def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]:
+    """글 점검 한 묶음. run()과 revise_only()가 같은 자를 써야 한다."""
+    return {
+        "그룹톡 멘트 마무리": _lint_group_note(
+            report_data.get("group_note") or "",
+            [n for _, n in sm.recent_group_notes(limit=5, exclude_date=date_str)],
+        ),
+        "권유 투 표현": [f'{w} - "{b}"' for w, b in _lint_pushy(report_data)],
+        "종결어미 쏠림": (
+            _lint_para_tails(report_data)
+            + _lint_endings(report_data)
+            + _lint_body_bang(report_data)
+        ),
+        "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
+    }
+
+
 def _revise_step(report_data: dict, groups: dict, issues: list[str], lints_fn) -> dict:
     """걸린 자리를 모델에게 돌려줘 고쳐 받는다. 무슨 일이 있어도 발행은 막지 않는다.
 
@@ -846,19 +924,7 @@ def run(
     # (2026-11-30 대표님 지적: "이미 발행되고 경고문구가 나한테 떠봤자").
     # 경고를 모델에게 돌려주고 그 자리만 고쳐 받는다. 한 번까지만.
     def _writing_lints() -> dict[str, list[str]]:
-        return {
-            "그룹톡 멘트 마무리": _lint_group_note(
-                report_data.get("group_note") or "",
-                [n for _, n in sm.recent_group_notes(limit=5, exclude_date=date_str)],
-            ),
-            "권유 투 표현": [f'{w} - "{b}"' for w, b in _lint_pushy(report_data)],
-            "종결어미 쏠림": (
-                _lint_para_tails(report_data)
-                + _lint_endings(report_data)
-                + _lint_body_bang(report_data)
-            ),
-            "맺음 점검": _lint_flat_closing(report_data) + _lint_closing_tic(report_data),
-        }
+        return _writing_lints_for(report_data, date_str)
 
 
     def _report(groups: dict[str, list[str]]) -> None:
@@ -914,55 +980,9 @@ def run(
     # ★ summary가 아니라 report_data에서 가져온다. summary는 교열 전 원고라
     #   여기서 읽으면 교열 결과가 그룹톡에는 영영 반영되지 않는다.
     #   그룹톡으로 실제 나가는 건 이 meta.json이다 (2026-11-30에 잡은 버그).
-    group_note = (report_data.get("group_note") or "").strip()
-    meta_path = ROOT / "docs" / "archive" / f"{date_str}-meta.json"
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    _trig = report_data.get("trigger")
-    meta_path.write_text(
-        json.dumps({
-            "date": date_str,
-            "group_note": group_note,
-            # 다음 발행이 주간 상한을 세려면 이 기록이 있어야 한다.
-            "trigger": ({"p": _trig["code"], "news_index": _trig["news_index"]}
-                        if _trig else None),
-        }, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    if group_note:
-        logger.info("  ✓ [meta] 그룹톡 멘트 %d자: %s", len(group_note), meta_path.name)
-    else:
-        logger.warning("  ! group_note 비어있음 - 그룹톡은 기본 문구만 발송됨")
+    _write_meta(report_data, date_str)
 
-    share_html: str | None = None
-    for mode in ("full", "share"):
-        html = render_report.render(report_data, mode=mode)
-        if mode == "share":
-            share_html = html
-        paths = render_report.save(
-            html, date_str, mode=mode, also_index=(mode == "full")
-        )
-        for label, p in paths.items():
-            try:
-                rel = p.relative_to(ROOT)
-            except ValueError:
-                rel = p
-            logger.info("  ✓ [%s] %s: %s", mode, label, rel)
-
-    # 4b) share.html → 인라인 강화 버전 저장 (블로그·티스토리 붙여넣기용, 카톡 링크 대상)
-    if share_html:
-        try:
-            inline_html = build_inline.build_inline(
-                share_html, base_url=f"{PAGES_BASE}/"
-            )
-            inline_path = ROOT / "docs" / "archive" / f"{date_str}-share-inline.html"
-            inline_path.write_text(inline_html, encoding="utf-8")
-            logger.info(
-                "  ✓ [share-inline] %s (%d KB)",
-                inline_path.relative_to(ROOT),
-                len(inline_html) // 1024,
-            )
-        except Exception as exc:
-            logger.warning("  ⚠️  인라인 변환 실패 (원본 share는 정상): %s", exc)
+    _render_all(report_data, date_str)
 
     # 5) git
     if push or dry_run_push:
@@ -994,6 +1014,57 @@ def run(
     return report_data
 
 
+def revise_only(push: bool = False, dry_run_push: bool = False) -> dict | None:
+    """원고를 다시 뽑지 않고 교열만 한 번 더 돌린다.
+
+    쓸 자리가 하나 있다. 발행이 끝난 뒤 점검에 남은 지적을 보고 "저 한 자리만
+    고치고 싶다"는 경우다. 전체 재생성은 뉴스 선택부터 달라져서 비교가 안 되고
+    (12/1에 실제로 다섯 장이 전부 바뀌었다) 비용도 여덟 배다.
+
+    out/report_data.json을 읽는다. 그래서 같은 머신에서 방금 돌린 날에만 쓸 수
+    있다. 팔로업 창고는 건드리지 않는다 - 이미 그날 처리가 끝났기 때문이다.
+    카카오톡도 보내지 않는다. 이미 나간 메시지의 링크가 가리키는 파일만 바뀐다.
+    """
+    src = ROOT / "out" / "report_data.json"
+    if not src.exists():
+        logger.error("out/report_data.json이 없다. 먼저 한 번 발행해야 한다")
+        return None
+    report_data = json.loads(src.read_text(encoding="utf-8"))
+    date_str = report_data.get("date")
+    if not date_str:
+        logger.error("report_data에 date가 없다")
+        return None
+    logger.info("=== 교열만 다시 (%s) ===", date_str)
+
+    def _lints() -> dict[str, list[str]]:
+        return _writing_lints_for(report_data, date_str)
+
+    groups = _lints()
+    flat = [m for msgs in groups.values() for m in msgs]
+    if not flat:
+        logger.info("점검에 걸린 자리가 없다. 고칠 게 없으니 그대로 둔다")
+        return report_data
+
+    groups = _revise_step(report_data, groups, flat, _lints)
+    for title, msgs in groups.items():
+        if not msgs:
+            continue
+        logger.warning("  ⚠️  %s %d건:", title, len(msgs))
+        for msg in msgs:
+            logger.warning("       %s", msg)
+
+    (ROOT / "out" / "report_data.json").write_text(
+        json.dumps(report_data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    _write_meta(report_data, date_str)
+    _render_all(report_data, date_str)
+    if push or dry_run_push:
+        logger.info("[git] 커밋·푸시...")
+        _git_commit_push(ROOT, date_str, dry_run=dry_run_push)
+    logger.info("=== 완료 ===")
+    return report_data
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-search", action="store_true", help="web_search 비활성화 (API 비용 절감)")
@@ -1004,11 +1075,17 @@ if __name__ == "__main__":
     parser.add_argument("--force", action="store_true", help="오늘 보고서가 이미 있어도 재생성")
     parser.add_argument("--no-revise", action="store_true",
                         help="글 점검에 걸려도 교열 재호출을 하지 않음 (API 1회 절약)")
+    parser.add_argument("--revise-only", action="store_true",
+                        help="원고를 다시 뽑지 않고 out/report_data.json에 교열만 "
+                             "한 번 더 돌려 덮어쓴다 (카카오톡 미발송)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     try:
+        if args.revise_only:
+            revise_only(push=args.push, dry_run_push=args.dry_run_push)
+            sys.exit(0)
         run(
             use_search=not args.no_search,
             save_intermediate=not args.no_save,
