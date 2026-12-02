@@ -713,6 +713,60 @@ def _lint_bang_on_bad_news(report_data: dict) -> list[str]:
     return out
 
 
+# ── 기계가 확실히 고칠 수 있는 것은 기계가 고친다 ───────────────────
+#
+# 교열은 모델에게 맡기는 일이라 한 번만 돌고, 실패하거나 더 나빠질 수 있다.
+# 그런데 **고치는 방법이 하나뿐인 지적**은 모델에게 보낼 이유가 없다.
+# 나쁜 소식 문장에 붙은 느낌표가 그렇다 - 문장도 숫자도 그대로 두고 부호만
+# 바꾸면 끝난다. 모델의 한 번뿐인 교열 기회는 판단이 필요한 자리에 쓴다.
+#
+# 여기 넣을 수 있는 것은 **되돌릴 필요가 없을 만큼 확실한 것**뿐이다.
+# "함께" → "같이" 같은 것은 넣지 않았다. 바꾸고 나면 "같이"가 세 장이 되어
+# 다른 점검에 걸리는 날이 있고, 그건 기계가 판단할 일이 아니다.
+_BANG_SENT_RE = re.compile(r"[^.!?\n]*!")
+
+
+def _drop_bad_news_bang(text: str) -> tuple[str, list[str]]:
+    """나쁜 소식 문장 끝의 느낌표만 마침표로 바꾼다."""
+    changed = []
+
+    def sub(m):
+        sent = m.group(0)
+        if any(w in sent for w in _BAD_NEWS_WORDS):
+            changed.append(sent.strip()[-28:])
+            return sent[:-1] + "."
+        return sent
+
+    return _BANG_SENT_RE.sub(sub, text), changed
+
+
+def _autofix(report_data: dict) -> list[str]:
+    """고치는 법이 하나뿐인 지적을 발행 전에 기계가 고친다. 로그를 돌려준다."""
+    log = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        body = card.get("body")
+        if isinstance(body, str):
+            fixed, ch = _drop_bad_news_bang(body)
+            if ch:
+                card["body"] = fixed
+                log += [f'뉴스{i}.body 느낌표 → 마침표: "{c}"' for c in ch]
+        elif isinstance(body, list):
+            for j, para in enumerate(body):
+                if not isinstance(para, str):
+                    continue
+                fixed, ch = _drop_bad_news_bang(para)
+                if ch:
+                    body[j] = fixed
+                    log += [f'뉴스{i}.body 느낌표 → 마침표: "{c}"' for c in ch]
+        why = card.get("why_for_workers")
+        if isinstance(why, str):
+            fixed, ch = _drop_bad_news_bang(why)
+            if ch:
+                card["why_for_workers"] = fixed
+                log += [f'뉴스{i}.why 느낌표 → 마침표: "{c}"' for c in ch]
+    return log
+
+
 def _lint_why_bang(report_data: dict) -> list[str]:
     """why 마무리가 전부 느낌표로 닫히는 것을 잡는다.
 
@@ -738,7 +792,86 @@ def _lint_why_bang(report_data: dict) -> list[str]:
             f"(뉴스{'·뉴스'.join(str(i) for i in banged)}) - 둘까지. "
             f"나머지는 마침표로 조용히 닫는다"
         ]
+    # ★ 반대쪽도 본다. 상한만 걸면 모델은 반대 끝까지 간다 - 2026-12-01에
+    #   "문단 끝 합니다체 최소 2개"로 바닥만 정했다가 15문단 전부 합니다체가
+    #   된 것과 같은 일이, 이번엔 마침표 쪽으로 날 수 있다. 상한을 넣는 날
+    #   하한도 같이 넣는다.
+    if not banged and len(_why_texts(report_data)) >= 3:
+        return ["why 마무리가 다섯 장 모두 마침표다 - 한두 장은 느낌표로 "
+                "(나쁜 소식 카드 말고 반가운 쪽에서 고른다)"]
     return []
+
+
+def _why_texts(report_data: dict) -> list[str]:
+    out = []
+    for card in report_data.get("news_cards") or []:
+        why = card.get("why_for_workers")
+        if isinstance(why, (list, tuple)):
+            why = " ".join(x for x in why if isinstance(x, str))
+        if isinstance(why, str) and why.strip():
+            out.append(why)
+    return out
+
+
+# "~고요."로 끊는 것도 연결로 치지 않는다. 2026-12-02 대표님 수정:
+#   "사들이고 있고요. 최근 반도체 수출 호조가…"
+#   → "사들이고 있는데, 최근 반도체 수출 호조가…"
+# 연결어미 규칙은 2026-11-30부터 프롬프트에 있었는데, "~고요."가 연결어미처럼
+# 생겨서 모델이 그걸로 끊고 있었다. 이건 세기 쉬운 자리다.
+def _lint_choppy_tails(report_data: dict) -> list[str]:
+    """문장을 "~고요."로 끊은 자리를 잡는다. 한 문장으로 이으면 된다."""
+    out = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        body = card.get("body")
+        if isinstance(body, str):
+            body = [body]
+        chunks = [x for x in (body or []) if isinstance(x, str)]
+        why = card.get("why_for_workers")
+        if isinstance(why, str):
+            chunks.append(why)
+        for chunk in chunks:
+            for sent in re.split(r"(?<=[.!?])\s+", chunk):
+                t = sent.strip()
+                if t.endswith("고요.") and not t.endswith("라고요."):
+                    out.append(
+                        f'뉴스{i} - "~고요."로 끊었다: "{t[-24:]}" '
+                        f'→ 뒤 문장과 한 문장으로 ("있고요. 최근" → "있는데, 최근")'
+                    )
+                    break
+    return out
+
+
+# 대표님이 실제로 지운 멋 부린 말들. 새 말은 매번 새로 나오니 이 목록이
+# 다 잡지는 못한다. 그래도 **같은 말이 두 번 나가는 것**은 막는다.
+#   2026-12-02 "묘한 엇박자"(그룹톡), "비상 소방수 자금"(용어 풀이)
+#   같은 날 "호황의 그늘"·"온기와 압력"도 교열이 만들어냈다가 걸렀다.
+_FANCY_WORDS = [
+    "묘한", "소방수", "그늘", "민낯", "두 얼굴", "신호탄", "온기와",
+    "역설적", "아이러니", "자화상", "그림자", "데자뷔",
+]
+
+
+def _lint_fancy_words(report_data: dict) -> list[str]:
+    """멋 부린 요약어. 신문 사설 말투라 독자가 AI처럼 읽는다."""
+    out = []
+    spots = [(f"뉴스{i}", " ".join(
+        ([c["body"]] if isinstance(c.get("body"), str) else [x for x in (c.get("body") or []) if isinstance(x, str)])
+        + [c.get("why_for_workers") or ""]
+    )) for i, c in enumerate(report_data.get("news_cards") or [], 1)]
+    spots.append(("인사이트", report_data.get("insight") or ""))
+    spots.append(("그룹톡 멘트", report_data.get("group_note") or ""))
+    exp = report_data.get("explainer")
+    if isinstance(exp, dict):
+        spots.append(("기초다지기", exp.get("body") or ""))
+    for where, text in spots:
+        for w in _FANCY_WORDS:
+            if w in text:
+                out.append(
+                    f'{where} - "{w}" 멋 부린 말이다. 벌어진 일을 그대로 쓴다 '
+                    f"(2026-12-02 대표님이 지운 말들)"
+                )
+                break
+    return out
 
 
 def _lint_insight_closing(report_data: dict) -> list[str]:
@@ -1021,7 +1154,9 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
             _lint_para_tails(report_data)
             + _lint_endings(report_data)
             + _lint_body_bang(report_data)
+            + _lint_choppy_tails(report_data)
         ),
+        "멋 부린 말": _lint_fancy_words(report_data),
         "맺음 점검": (
             _lint_flat_closing(report_data)
             + _lint_closing_tic(report_data)
@@ -1245,6 +1380,11 @@ def run(
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 print(f"::warning title={title} {len(msgs)}건::{' / '.join(msgs)}", flush=True)
 
+    # 기계가 확실히 고칠 수 있는 것부터 고친다. 모델의 한 번뿐인 교열 기회를
+    # 부호 하나에 쓰지 않기 위해서다.
+    for line in _safe(lambda: _autofix(report_data), [], "자동 교정"):
+        logger.info("자동 교정 - %s", line)
+
     groups = _writing_lints()
     flat_issues = [m for msgs in groups.values() for m in msgs]
 
@@ -1356,6 +1496,9 @@ def revise_only(push: bool = False, dry_run_push: bool = False) -> dict | None:
 
     def _lints() -> dict[str, list[str]]:
         return _writing_lints_for(report_data, date_str)
+
+    for line in _safe(lambda: _autofix(report_data), [], "자동 교정"):
+        logger.info("자동 교정 - %s", line)
 
     groups = _lints()
     flat = [m for msgs in groups.values() for m in msgs]

@@ -10,6 +10,8 @@
 from pipeline.run import (
     _lint_bang_on_bad_news,
     _lint_body_bang,
+    _lint_choppy_tails,
+    _lint_fancy_words,
     _lint_endings,
     _lint_flat_closing,
     _lint_insight_closing,
@@ -444,3 +446,65 @@ def test_나쁜_소식에_붙은_느낌표가_걸린다():
     # 반가운 놀람에는 붙어도 된다.
     good = {"news_cards": [{"body": ["반도체 비중이 50%를 넘은 건 사상 처음이에요!"]}]}
     assert _lint_bang_on_bad_news(good) == []
+
+
+def test_why가_전부_마침표여도_걸린다():
+    """상한만 걸면 모델은 반대 끝까지 간다. 양쪽을 다 본다."""
+    quiet = [t.rstrip("!") + "." for t in WHY_TAILS_FIXED_1202]
+    hits = _lint_why_bang(_whys(quiet))
+    assert hits and "모두 마침표" in hits[0], hits
+
+
+def test_고요로_끊은_자리를_잡는다():
+    bad = {"news_cards": [{"body": [
+        "외국인 투자자가 4거래일 연속 순매수하며 오늘만 4천억 원 넘게 사들이고 있고요. "
+        "최근 반도체 수출 호조가 투자 심리를 떠받치는 모습이에요."
+    ]}]}
+    assert _lint_choppy_tails(bad)
+    fixed = {"news_cards": [{"body": [
+        "외국인 투자자가 4거래일 연속 순매수하며 오늘만 4천억 원 넘게 사들이고 있는데, "
+        "최근 반도체 수출 호조가 투자 심리를 떠받치는 모습이에요."
+    ]}]}
+    assert _lint_choppy_tails(fixed) == []
+
+
+def test_멋_부린_말을_잡는다():
+    """대표님이 실제로 지운 말들. 새 말까지 다 잡지는 못해도 재발은 막는다."""
+    data = {
+        "news_cards": [{"body": ["증안펀드(금융권이 돈을 모아 주식을 사주는 비상 소방수 자금)가…"],
+                        "why_for_workers": ""}],
+        "insight": "온기와 압력이 공존하는 장세예요.",
+        "group_note": "오늘 이 묘한 엇박자를 정리해 봤습니다!",
+    }
+    hits = _lint_fancy_words(data)
+    assert any("소방수" in h for h in hits), hits
+    assert any("온기와" in h for h in hits), hits
+    assert any("묘한" in h for h in hits), hits
+    # 고친 쪽은 조용하다.
+    ok = {"news_cards": [{"body": ["증안펀드(금융권이 돈을 모아 주식을 사주는 비상 자금)가…"],
+                          "why_for_workers": ""}],
+          "insight": "계좌는 웃는데 돈의 출구는 좁아지고 있어요.",
+          "group_note": "무슨일 때문인지 정리해 봤습니다!"}
+    assert _lint_fancy_words(ok) == []
+
+
+def test_나쁜_소식_느낌표는_기계가_고친다():
+    """고치는 법이 하나뿐인 지적은 모델에게 보내지 않는다."""
+    import json
+    import re
+
+    from pipeline.run import _autofix
+
+    data = {"news_cards": [{"body": [
+        "WTI 원유 가격이 4.87% 급등해 86.41달러에 마감했어요.",
+        "유조선 여러 척이 기뢰에 잇달아 피격됐다는 소식이 가격을 끌어올렸습니다!",
+    ], "why_for_workers": "반도체 비중이 50%를 넘은 건 사상 처음이에요!"}]}
+    nums = lambda o: sorted(re.findall(r"\d+(?:[.,]\d+)*", json.dumps(o, ensure_ascii=False)))
+    before = nums(data)
+    log = _autofix(data)
+    assert len(log) == 1, log
+    assert data["news_cards"][0]["body"][1].endswith("끌어올렸습니다.")
+    # 숫자도 다른 문장도 건드리지 않는다.
+    assert nums(data) == before
+    assert data["news_cards"][0]["why_for_workers"].endswith("처음이에요!")
+    assert _lint_bang_on_bad_news(data) == []
