@@ -278,6 +278,70 @@ def _ends_with_guide(note: str) -> str:
     return ""
 
 
+# 멘트의 "모양"이 굳는 것을 본다. 낱말이 아니라 모양이다.
+#
+# 2026-12-02 대표님: "어제랑 형식이 너무 겹쳐서.. ai 같아 ㅠ". 그날 센 결과가
+# 최근 12편 중 11편이 "~봤습니다!"로 닫혔고 11편에 "같이"가 들어갔다.
+#
+# 원인은 바로 아래 있던 "끝 어절이 같으면 걸린다"는 검사다. 그게 걸릴 때마다
+# 모델이 낱말만 바꿨다 - 짚어봤습니다 → 훑어봤습니다 → 챙겨봤습니다 →
+# 담았습니다. 검사는 매일 통과했고 독자 눈에는 같은 문장이었다. 2026-11-06에
+# 읽어보세요 → 펼쳐보세요 → 살펴보세요로 똑같은 일이 있었는데, 그때 배운 걸
+# 한 단계 위(어절 → 모양)에 적용하지 않았다.
+_CLOSING_SHAPES = [
+    ("봤습니다", ("봤습니다", "봤어요", "봤습니다!", "봤어요!")),
+    ("하자", ("ㅂ시다", "읍시다", "자구요", "자고요")),
+    ("안내형", ("세요", "세요!")),
+    ("해요체", ("어요", "에요", "예요", "아요", "어요!", "에요!", "예요!", "아요!")),
+    ("습니다", ("습니다", "습니다!")),
+]
+
+
+def _note_closing_shape(note: str) -> str:
+    """멘트가 어떤 **모양**으로 닫혔는지. 낱말이 아니라 모양이다."""
+    tail = note.strip().rstrip("!?.…\"'’”")
+    for mark in ("ㅠ", "ㅜ", "ㅎㅎ", "ㅋㅋ"):
+        tail = tail.rstrip(mark)
+    if not tail:
+        return ""
+    for name, endings in _CLOSING_SHAPES:
+        if tail.endswith(endings):
+            return name
+    return "기타"
+
+
+# "왜 ~인지 / 왜 ~는지" 틀. 독자 질문을 쓰라는 2026-11-06 규칙이 이 한 틀로
+# 굳었다. 질문을 쓰지 말라는 게 아니라 매일 같은 틀로 쓰지 말라는 것이다.
+_WHY_FRAME_RE = re.compile(r"왜\s*[^.!?]{2,40}?(?:인지|는지|을지|ㄹ지|일까요|할까요)")
+
+
+# "브리핑에 담았습니다" 류. 링크가 바로 아래 같이 나가므로 자료 안내다.
+# 2026-11-06에 "담았어요. 한번 읽어보세요!"가 "담아봤습니다!"로 고쳐졌는데,
+# 그때 살아남은 쪽은 **목적어가 없는** "담아봤습니다"였다. "브리핑에 담았다"로
+# 되돌아오면 다시 자료 안내가 된다. 12/1·12/2 두 편이 연속으로 그랬다.
+_NOTE_BRIEF_REPORT_RE = re.compile(
+    r"(?:브리핑|오늘|여기)[에을를]?\s*[^.!?]{0,12}?(?:담|정리|풀|묶|추렸|실었)"
+)
+
+
+def _note_habits(note: str) -> set[str]:
+    """오늘 멘트가 쓴 버릇들. 각각 최근 편수로 상한을 잰다."""
+    habits = set()
+    # 모양 중에서도 **버릇으로 셀 것만** 센다. 느낌표+합니다체 마무리는
+    # 브랜드 기본값이고(2026-11-06 수정본 4편이 모두 그랬다) 해요체도
+    # 기본값이라, 그걸 틱으로 세면 모델을 기본값 바깥으로 밀어낸다.
+    shape = _note_closing_shape(note)
+    if shape in ("봤습니다", "하자", "안내형"):
+        habits.add(f"{shape}로 닫기")
+    if "같이" in note or "함께" in note:
+        habits.add('"같이·함께"')
+    if _WHY_FRAME_RE.search(note):
+        habits.add('"왜 ~인지" 틀')
+    if _NOTE_BRIEF_REPORT_RE.search(note):
+        habits.add('"브리핑에 담았습니다" 류')
+    return habits
+
+
 def _lint_group_note(note: str, recent: list[str]) -> list[str]:
     """멘트의 마무리가 굳어가는지 본다. 막지는 않고 드러내기만 한다."""
     if not note:
@@ -316,6 +380,29 @@ def _lint_group_note(note: str, recent: list[str]) -> list[str]:
     same = [r for r in recent[:5] if r.strip().split() and r.strip().split()[-1] == last]
     if last and same:
         out.append(f'최근 5편 중 {len(same)}편과 끝 어절이 같음 ("{last}")')
+    # 어절이 달라도 모양이 같으면 독자에겐 같은 문장이다. 최근 5편 중 3편이
+    # 이미 쓴 버릇은 오늘 쓰지 않는다. 상한이지 금지가 아니다 - "같이"도
+    # "~봤습니다!"도 가끔 쓰면 좋은 말이고, 매일 쓰니까 틱이 됐다.
+    mine_habits = _note_habits(note)
+    recent_habits = [_note_habits(r) for r in recent[:5]]
+    for habit in sorted(mine_habits):
+        used = [h for h in recent_habits if habit in h]
+        # 두 편 연속이면 독자가 바로 알아본다 (2026-12-02 대표님: "어제랑
+        # 형식이 너무 겹쳐서.. ai 같아"). 띄엄띄엄이라도 5편 중 3편이면 틱이다.
+        # 이틀 연속까지 보는 버릇과, 5편 중 3편만 보는 버릇을 나눈다.
+        # "같이"·"왜 ~인지"는 2026-11-06 정답지(대표님이 직접 고친 4편)에
+        # 들어 있는 말이라, 이틀 연속이라고 거는 건 정답지를 거는 셈이다.
+        # 마무리 모양과 "브리핑에 담았습니다"만 연속으로 본다 - 대표님이
+        # 2026-12-02에 가리킨 게 그 둘이었다.
+        strict = habit.endswith("로 닫기") or "브리핑에 담았습니다" in habit
+        back_to_back = strict and bool(recent_habits) and habit in recent_habits[0]
+        if back_to_back:
+            out.append(f"{habit} - 직전 편도 그렇게 썼다. 이틀 연속이면 독자가 알아본다")
+        elif len(used) >= 3:
+            out.append(
+                f"{habit} - 최근 5편 중 {len(used)}편이 이미 그렇게 썼다. "
+                f"낱말만 바꾸는 건 바꾼 게 아니다"
+            )
     # 마침표로 닫은 경우. 2026-11-06에 "다음 금통위가 11/26이에요."가
     # "11/26로 같이 알아둡시다!"로 고쳐졌다. 중립 사실을 마침표로 통보하면
     # 사람이 쓴 한마디가 아니라 안내 문구가 된다. 짧은 한마디("오늘은 좀 긴
