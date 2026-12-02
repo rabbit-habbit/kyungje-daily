@@ -8,11 +8,13 @@
 규칙은 바뀔 수 있어도 대표님이 실제로 무엇을 고쳤는지는 안 바뀐다.
 """
 from pipeline.run import (
+    _lint_bang_on_bad_news,
     _lint_body_bang,
     _lint_endings,
     _lint_flat_closing,
     _lint_insight_closing,
     _lint_para_tails,
+    _lint_why_bang,
 )
 
 # 11/30 초안 중 1번 카드 (고치기 전)
@@ -379,3 +381,66 @@ def test_인사이트_마지막이_해요체면_안_걸린다():
 def test_인사이트가_한_문장이면_조용하다():
     assert _lint_insight_closing({"insight": "한 문장입니다."}) == []
     assert _lint_insight_closing({}) == []
+
+
+# ── 2026-12-02 대표님이 직접 고친 why 다섯 장 ──────────────────────────
+#
+# "직장인이 알아야하는 이유가 너무 연속으로 느낌표로 끝나서.. 이거 적절히
+# 섞었으면 좋겠어. 그리고 너무 같은 내용을 반복하지 않게."
+#
+# 나간 것은 다섯 장 전부 느낌표였고, 수정본은 느낌표 둘 + 마침표 셋이다.
+# 마침표 셋 안에 해요체 둘과 합니다체 하나가 섞여 있다. 여기 박아두는 것은
+# 그 맺음들 자체다.
+WHY_TAILS_SENT_1202 = [          # 나간 것
+    "12/9 미국 FOMC 결과가 나오면 다시 한번 변동성이 커질 수 있으니, 그때까지 같이 지켜봐요!",
+    "12/9 FOMC 결과와 점도표(2027년 금리 경로)가 나오는 날, 같이 체크해보는 게 좋겠어요!",
+    "보전 기준을 둘러싼 법적 다툼 결과가 내년 에너지 정책에도 영향을 줄 수 있으니, 흐름을 같이 봐두는 것이 좋겠어요!",
+    "미래대응기금이 실제로 어떤 사업에 집행되는지는 법안 세부 내용이 공개될 때 확인해볼 대목이에요!",
+    "미국과 이란의 협상 진행 상황이 앞으로의 유가 방향을 갈라놓을 가장 큰 변수이니, 함께 지켜봐요!",
+]
+WHY_TAILS_FIXED_1202 = [         # 대표님 수정본
+    "그런데 반등 속도가 빠른 만큼, 여러 번 나눠서 거래하시는 게 한꺼번에 몰아서 움직이는 것보다 리스크가 낮아요.",
+    "12/9 FOMC 결과와 점도표(2027년 금리 경로)가 나오는 날, 같이 체크해봐요!",
+    "보전 기준을 둘러싼 법적 다툼 결과가 내년 에너지 정책에도 영향을 줄 수 있으니, 흐름을 같이 봐둡시다!",
+    "주담대 금리는 국채 금리와 연동되기 때문에, 이 소식이 대출 금리 상단을 제한하는 효과가 될 수도 있어요.",
+    "미국과 이란의 협상 진행 상황이 앞으로의 유가 방향을 갈라놓을 가장 큰 변수이니, 지켜봐야합니다.",
+]
+
+
+def _whys(tails):
+    return {"news_cards": [{"why_for_workers": t} for t in tails]}
+
+
+def test_why가_전부_느낌표면_걸린다():
+    hits = _lint_why_bang(_whys(WHY_TAILS_SENT_1202))
+    assert hits and "5개" in hits[0], hits
+
+
+def test_대표님_수정본의_느낌표_배분은_통과한다():
+    """느낌표 둘 + 마침표 셋. 이게 기준이다."""
+    assert _lint_why_bang(_whys(WHY_TAILS_FIXED_1202)) == []
+    # 마침표 셋 중 합니다체는 하나뿐이라 조용한 맺음 점검도 통과한다.
+    assert not [h for h in _lint_flat_closing(_whys(WHY_TAILS_FIXED_1202))
+                if "조용히 닫힌다" in h]
+
+
+def test_대표님이_지운_말이_걸린다():
+    """"함께"와 "~하는 게 좋겠어요!". 뜻이 아니라 말투 문제다."""
+    hits = _lint_flat_closing(_whys(WHY_TAILS_SENT_1202))
+    assert any("함께" in h for h in hits), hits
+    assert any("좋겠어요" in h for h in hits), hits
+    # 수정본에 남은 "같이"는 걸리지 않는다.
+    assert _lint_flat_closing(_whys(WHY_TAILS_FIXED_1202)) == []
+
+
+def test_나쁜_소식에_붙은_느낌표가_걸린다():
+    """2026-12-02: "느낌표가 있으니까 기쁜 소식이 아닌데 뭔가 기쁜소식처럼 느껴져"."""
+    bad = {"news_cards": [{"body": [
+        "호르무즈 해협에서 유조선 여러 척이 기뢰에 잇달아 피격됐다는 소식이 "
+        "가격을 끌어올렸습니다!"
+    ]}]}
+    hits = _lint_bang_on_bad_news(bad)
+    assert hits and "피격" in hits[0], hits
+    # 반가운 놀람에는 붙어도 된다.
+    good = {"news_cards": [{"body": ["반도체 비중이 50%를 넘은 건 사상 처음이에요!"]}]}
+    assert _lint_bang_on_bad_news(good) == []

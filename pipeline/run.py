@@ -575,6 +575,14 @@ _FLAT_CLOSERS = [
     "포인트예요", "포인트입니다", "의미 있어요", "의미가 있어요",
 ]
 
+# 2026-12-02에 대표님이 why에서 지운 말 둘. 둘 다 같은 자리에서 나왔다.
+#   "함께 지켜봐요!" → "지켜봐야합니다."   ("함께 라는 말은 너무 ai 같아")
+#   "같이 체크해보는 게 좋겠어요!" → "같이 체크해봐요!"
+#   "흐름을 같이 봐두는 것이 좋겠어요!" → "흐름을 같이 봐둡시다!"
+# "같이"는 남았다. 뜻이 같아도 "함께"는 번역투로 읽히고, "~하는 게 좋겠어요"는
+# 권하는 말이 한 겹 더 붙어 길고 조심스럽다.
+_AI_FLAVOR = ["함께", "게 좋겠어요", "것이 좋겠어요", "게 좋을 것 같", "면 좋겠어요"]
+
 
 def _lint_closing_tic(report_data: dict) -> list[str]:
     """한 편에서 같은 맺음을 반복하는 것을 잡는다.
@@ -635,16 +643,102 @@ def _lint_flat_closing(report_data: dict) -> list[str]:
         for bad in _FLAT_CLOSERS:
             if bad in why:
                 out.append(f'뉴스{i}.why - "{bad}" → "같이 ~하자"나 "~될 거예요!"로')
+        for bad in _AI_FLAVOR:
+            if bad in why:
+                hint = '"같이"로' if bad == "함께" else "한 겹 걷어내고 바로"
+                out.append(f'뉴스{i}.why - "{bad}" → {hint} (2026-12-02 대표님이 지운 말)')
         tail = _para_tail(why)
         if tail.endswith(".") and _ending_kind(tail) == "합니다체":
             flat_cards.append((i, tail))
-    if len(flat_cards) > 1:
+    # 2026-12-02에 상한을 하나에서 둘로 올렸다. 같은 날 대표님 수정본이
+    # 다섯 장을 느낌표 둘 + 마침표 셋으로 닫았고(아래 _lint_why_bang), 그
+    # 조용한 셋 안에 합니다체 마침표가 하나 섞여 있었다. 느낌표 상한이
+    # 생긴 이상 조용한 맺음이 셋은 있어야 하므로, 그 안에서 합니다체가
+    # 둘까지는 정상이다. 셋이면 그때는 전부 공문처럼 읽힌다.
+    if len(flat_cards) > 2:
         where = ", ".join(f'뉴스{i}("{t[-14:]}")' for i, t in flat_cards)
         out.append(
             f"why 마무리 {len(flat_cards)}개가 합니다체 마침표로 조용히 닫힌다 "
-            f"- {where}. 하나만 남기고 느낌표나 해요체로"
+            f"- {where}. 둘까지만 남기고 느낌표나 해요체로"
         )
     return out
+
+
+# 느낌표를 붙이면 안 되는 자리. 2026-12-02 대표님: "기뢰에 잇달아 피격됐다는
+# 소식이 가격을 끌어올렸습니다!"를 보고 "느낌표가 있으니까 기쁜 소식이 아닌데
+# 뭔가 기쁜소식처럼 느껴져".
+#
+# 이건 내가 만든 규칙의 부작용이다. 2026-12-01에 "본문 느낌표가 0개인 날은
+# 없다"를 넣었더니, 모델이 그날 제일 숫자가 큰 문장에 느낌표를 붙였는데
+# 그게 하필 사고 소식이었다. 하한만 주고 "어디에 붙이는지"를 안 줬다.
+_BAD_NEWS_WORDS = (
+    "피격", "사고", "사망", "부상", "침몰", "폭발", "테러", "전쟁", "파업",
+    "급락", "폭락", "추락", "붕괴", "파산", "부도", "적자", "손실", "피해",
+    "연체", "압류", "해고", "감원", "구조조정", "논란", "반발", "갈등",
+    "우려", "위기", "경고", "불안", "지연", "무산", "결렬", "제재", "소송",
+)
+
+
+def _lint_bang_on_bad_news(report_data: dict) -> list[str]:
+    """나쁜 소식 문장에 붙은 느낌표를 잡는다.
+
+    느낌표는 놀람과 반가움 양쪽에 쓰이지만, 독자는 앞뒤 사정보다 부호를 먼저
+    읽는다. 사고·피해·급락 문장에 붙으면 신나 보인다.
+
+    숫자가 큰 문장에 붙이라는 규칙(`_lint_body_bang`)과 이 규칙이 부딪히는
+    날이 있다. 그런 날은 **느낌표를 안 쓰는 쪽이 맞다.** 느낌표 하한은
+    권유이고 이건 금지다.
+    """
+    out = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        body = card.get("body")
+        if isinstance(body, str):
+            body = [body]
+        chunks = [x for x in (body or []) if isinstance(x, str)]
+        why = card.get("why_for_workers")
+        if isinstance(why, str):
+            chunks.append(why)
+        for chunk in chunks:
+            for sent in re.split(r"(?<=[.!?])\s+", chunk):
+                if "!" not in sent:
+                    continue
+                hit = [w for w in _BAD_NEWS_WORDS if w in sent]
+                if hit:
+                    out.append(
+                        f"뉴스{i} - 나쁜 소식 문장에 느낌표가 붙었다"
+                        f'({"·".join(hit[:3])}): "{sent.strip()[-30:]}" '
+                        f"→ 느낌표를 떼고 마침표로"
+                    )
+                    break
+    return out
+
+
+def _lint_why_bang(report_data: dict) -> list[str]:
+    """why 마무리가 전부 느낌표로 닫히는 것을 잡는다.
+
+    2026-12-02 대표님: "직장인이 알아야하는 이유가 너무 연속으로 느낌표로
+    끝나서.. 이거 적절히 섞었으면 좋겠어." 그날 다섯 장이 전부 느낌표였다.
+    대표님 수정본은 느낌표 둘, 마침표 셋이었다. 그래서 상한은 둘이다.
+
+    이것도 내 규칙이 만든 쏠림이다. 2026-11-06에 "맺음은 느낌표가 기본"을
+    넣은 자리가 why까지 끌고 왔다. 기본값이 다섯 장 전부가 되면 틱이 된다.
+    """
+    banged = []
+    for i, card in enumerate(report_data.get("news_cards") or [], 1):
+        why = card.get("why_for_workers")
+        if isinstance(why, (list, tuple)):
+            why = " ".join(x for x in why if isinstance(x, str))
+        if not isinstance(why, str) or not why.strip():
+            continue
+        if _para_tail(why).rstrip("\"'’”").endswith("!"):
+            banged.append(i)
+    if len(banged) > 2:
+        return [
+            f"why 마무리 {len(banged)}개가 느낌표로 닫힌다 "
+            f"(뉴스{'·뉴스'.join(str(i) for i in banged)}) - 둘까지. "
+            f"나머지는 마침표로 조용히 닫는다"
+        ]
+    return []
 
 
 def _lint_insight_closing(report_data: dict) -> list[str]:
@@ -932,6 +1026,8 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
             _lint_flat_closing(report_data)
             + _lint_closing_tic(report_data)
             + _lint_insight_closing(report_data)
+            + _lint_why_bang(report_data)
+            + _lint_bang_on_bad_news(report_data)
         ),
     }
 
