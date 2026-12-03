@@ -190,3 +190,79 @@ def test_겹침은_교열_묶음에_들어가지_않는다():
     assert "_lint_card_overlap" not in src
     # 대신 run()이 사람에게 띄워야 한다.
     assert "_lint_card_overlap" in inspect.getsource(run_mod.run)
+
+
+# ── 어제·그제 지면과의 겹침 ─────────────────────────────────────────────
+# 2026-12-03 대표님: "2번 카드는 어제랑 겹쳐". 12/9 FOMC가 사흘 연속 2번이었다.
+PREV_1202_1201 = [
+    ("2026-12-02", [
+        "📈 코스피 5441p…외국인 매수에 5거래일 연속 상승",
+        "🏦 12/9 FOMC…0.25%p 인상 사실상 확정",
+        "⛽ 정유사 보전 1조674억 확정…업계는 반발",
+        "🏛️ 825조 예산안 여야 합의…미래기금 신설 확정",
+        "🛢️ WTI 86달러…호르무즈 기뢰 피격에 5% 급등",
+    ]),
+    ("2026-12-01", [
+        "📈 코스피 5374p…나흘째 상승, 증안펀드 자금 납입 시작",
+        "🚀 반도체 수출 265% 급증…11월 수출 역대 최대!",
+        "🛢️ OPEC+ 합의 실패…유가 불확실성 커졌어요",
+        "🏠 서울 재건축 1000가구 초과도 인가 늦출 수 있어요",
+        "🏦 12/9 미국 FOMC…기준금리 추가 인상 유력",
+    ]),
+]
+TITLES_1203 = [
+    "📈 코스피 6거래일째 상승…5400선 재진입",
+    "🏦 12/9 FOMC 인상 100%…전문가 93명 만장일치",
+    "📉 미 10년물 국채금리 5% 돌파…주담대 추가 상승 압력",
+    "📰 워런 버핏 96세 별세…출렁이는 장에서 그가 지킨 것",
+    "🪙 코인 과세 2029년으로 또 미뤄졌어요…네 번째 연기",
+]
+
+
+def _titled(titles):
+    return {"news_cards": [{"title": t} for t in titles]}
+
+
+def test_사흘_연속_같은_사건을_잡는다():
+    from pipeline.run import _lint_repeat_across_days
+    out = _lint_repeat_across_days(_titled(TITLES_1203), PREV_1202_1201)
+    assert len(out) == 2, out
+    assert any(m.startswith("뉴스2") and "FOMC" in m for m in out)   # 대표님이 지적한 것
+    assert any(m.startswith("뉴스1") and "코스피" in m for m in out)  # 같은 날 또 있었다
+    assert all("사흘 연속" in m for m in out)
+
+
+def test_새_뉴스는_걸리지_않는다():
+    """버핏 별세·코인 과세는 그날 처음 실렸다. 걸리면 쓸 수 있는 카드가 없어진다."""
+    from pipeline.run import _lint_repeat_across_days
+    out = _lint_repeat_across_days(_titled(TITLES_1203[3:]), PREV_1202_1201)
+    assert out == [], out
+
+
+def test_하루만_겹치면_다르게_말한다():
+    from pipeline.run import _lint_repeat_across_days
+    out = _lint_repeat_across_days(_titled(["🏦 12/9 FOMC…0.25%p 인상 확정"]), PREV_1202_1201[:1])
+    assert len(out) == 1 and "내일은 싣지 않는다" in out[0], out
+
+
+def test_어제_지면이_없으면_조용히_넘어간다():
+    from pipeline.run import _lint_repeat_across_days
+    assert _lint_repeat_across_days(_titled(TITLES_1203), []) == []
+    assert _lint_repeat_across_days({}, PREV_1202_1201) == []
+
+
+def test_어제와의_겹침도_교열에_넣지_않는다():
+    """한 장을 버려야 고쳐진다. 모델에게 돌려주면 없는 뉴스를 지어낸다."""
+    src = inspect.getsource(run_mod._writing_lints_for)
+    assert "_lint_repeat_across_days" not in src
+    assert "_lint_repeat_across_days" in inspect.getsource(run_mod.run)
+
+
+def test_프롬프트가_상한으로_말한다():
+    """권유로 적어두면 안 지켜진다. 2026-12-03에 '우선 검토'가 사흘 연속을 못 막았다."""
+    from pipeline import summarize as sm
+    src = inspect.getsource(sm._build_user_prompt)
+    assert "이틀 연속 실린 사건은 사흘째에 싣지 않습니다" in src
+    assert "며칠째 연속" in src          # 새 정보가 아니라고 못 박는다
+    assert "그날 결론이 나는 경우" in src  # 예외는 하나뿐
+    assert "우선 검토하세요" not in src    # 권유 문구는 지웠다

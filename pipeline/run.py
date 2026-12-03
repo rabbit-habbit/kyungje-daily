@@ -959,6 +959,59 @@ def _lint_pick_missed(pick_items: list[dict], report_data: dict) -> list[str]:
     return out
 
 
+_CROSS_DAY_MIN_TERMS = 2
+
+
+def _lint_repeat_across_days(report_data: dict, prev_news: list) -> list[str]:
+    """어제·그제 실은 사건이 오늘 또 실렸는지 본다.
+
+    2026-12-03 대표님: "2번 카드는 어제랑 겹쳐". 12/9 FOMC가 12/1 "인상 유력"
+    → 12/2 "사실상 확정" → 12/3 "확률 100%"로 사흘 연속 2번 자리였다.
+    코스피도 나흘째 → 5거래일 → 6거래일로 사흘 연속이었다.
+
+    프롬프트에는 이미 회피 지시가 있었다. 안 지켜진 이유는 거기 달린 예외가
+    너무 넓어서다 - "어제 대비 새로 달라진 것이 헤드라인에 있으면 된다". 진행
+    중인 이슈는 매일 숫자가 달라지므로 이 조건은 매일 통과한다. 그래서 규칙을
+    상한으로 바꾸고(이틀 연속이면 사흘째는 싣지 않는다) 여기서 센다.
+
+    `_lint_card_overlap`(하루 안에서의 겹침)과 짝이고, 똑같이 교열에 넣지
+    않는다. 한 장을 버려야 고쳐지는 지적이라 모델에게 돌려주면 없는 뉴스를
+    지어낸다.
+    """
+    cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
+    if not cards or not prev_news:
+        return []
+    out = []
+    for i, card in enumerate(cards, 1):
+        mine = _title_terms(str(card.get("title") or ""))
+        if not mine:
+            continue
+        hits = []  # [(날짜, 겹친 낱말)]
+        for entry in prev_news:
+            try:
+                day, titles = entry
+            except (TypeError, ValueError):
+                continue
+            best = set()
+            for t in titles or []:
+                shared = mine & _title_terms(str(t))
+                if len(shared) > len(best):
+                    best = shared
+            if len(best) >= _CROSS_DAY_MIN_TERMS:
+                hits.append((day, best))
+        if not hits:
+            continue
+        days = "·".join(d for d, _ in hits)
+        words = "·".join(sorted(hits[0][1]))
+        if len(hits) >= 2:
+            out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
+                       f"사흘 연속이다. 오늘은 자리를 내준다")
+        else:
+            out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
+                       f"내일은 싣지 않는다")
+    return out
+
+
 def _lint_followup_missed(due_items: list[dict], report_data: dict) -> list[str]:
     """오늘 꺼낸 팔로업이 본문에 실리지 않았으면 알린다.
 
@@ -1473,6 +1526,16 @@ def run(
             logger.warning("       %s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=카드 겹침 {len(overlap)}건::{' / '.join(overlap)}", flush=True)
+
+    # 어제·그제 지면과의 겹침. 하루 안에서의 겹침과 같은 취급이다.
+    repeats = _safe(lambda: _lint_repeat_across_days(report_data, sm.recent_news_titles(exclude_date=date_str)),
+                    [], "어제와 겹침")
+    if repeats:
+        logger.warning("  ⚠️  최근 발행본과 같은 사건 %d건:", len(repeats))
+        for msg in repeats:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=어제와 겹침 {len(repeats)}건::{' / '.join(repeats)}", flush=True)
 
     # 팔로업 누락은 교열으로 못 고친다. 없는 뉴스를 지어내게 되기 때문이다.
     missed = _lint_followup_missed(fu_due, report_data)
