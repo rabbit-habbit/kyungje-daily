@@ -369,7 +369,9 @@ def test_인사이트_끝_두_문장이_둘_다_합니다체면_걸린다():
         "12/9 FOMC 이후 어떻게 바뀌는지가 연말의 핵심 변수입니다."
     )}
     msgs = _lint_insight_closing(rd)
-    assert len(msgs) == 1 and "끝 두 문장" in msgs[0]
+    # 이 예시는 "연말의 핵심 변수입니다."로 끝나서 중립 사실 맺음에도 걸린다.
+    # 둘은 다른 지적이라 따로 센다 (2026-12-03에 맺음 규칙이 늘었다).
+    assert any("끝 두 문장" in m for m in msgs), msgs
 
 
 def test_인사이트_마지막이_해요체면_안_걸린다():
@@ -534,3 +536,55 @@ def test_진짜_나쁜_소식은_그대로_걸린다():
     out, changed = _drop_bad_news_bang("유조선이 기뢰에 피격됐습니다!")
     assert out.endswith("."), out
     assert changed
+
+
+# ── 신문 관용구 (2026-12-03) ────────────────────────────────────────────
+# 대표님: "~를 일기로 별세했어요. 가 무슨 말이야?"
+def test_신문_관용구를_잡는다():
+    from pipeline.run import _lint_newspaper_idioms
+    data = {"news_cards": [{"title": "t", "body": ["워런 버핏이 96세를 일기로 별세했어요."],
+                            "why_for_workers": ""}]}
+    out = _lint_newspaper_idioms(data)
+    assert len(out) == 1 and "일기로" in out[0], out
+
+
+def test_대표님이_쓴_말은_걸리지_않는다():
+    """정답지는 그룹톡 멘트에 있다 - "96세로 세상을 떠났습니다"."""
+    from pipeline.run import _lint_newspaper_idioms
+    data = {"news_cards": [{"title": "t", "body": ["워런 버핏이 96세로 세상을 떠났어요."],
+                            "why_for_workers": ""}],
+            "group_note": "워런 버핏이 96세로 세상을 떠났습니다. 그는 무엇을 지켰을까요?"}
+    assert _lint_newspaper_idioms(data) == []
+
+
+def test_관용구는_교열로_돌려준다():
+    """한 낱말을 바꾸면 고쳐진다. 카드를 버릴 필요가 없으니 모델에게 보낸다."""
+    import inspect
+    from pipeline import run as run_mod
+    assert "_lint_newspaper_idioms" in inspect.getsource(run_mod._writing_lints_for)
+
+
+# ── 인사이트를 중립 사실로 닫지 않는다 (2026-12-03) ─────────────────────
+INSIGHT_1203_MINE = "미 10년물 금리가 5%를 넘었습니다. 다음 분기점은 12/9 FOMC예요."
+INSIGHT_1203_ANSWER = ("미 10년물 금리가 5%를 넘었습니다. 다음 분기점은 12/9 FOMC가 "
+                       "되네요. 같이 지켜보시죠!")
+
+
+def test_인사이트가_중립_사실로_닫히면_걸린다():
+    from pipeline.run import _lint_insight_closing
+    out = _lint_insight_closing({"insight": INSIGHT_1203_MINE})
+    assert any("중립 사실" in m for m in out), out
+
+
+def test_인사이트_정답지는_걸리지_않는다():
+    from pipeline.run import _lint_insight_closing
+    assert _lint_insight_closing({"insight": INSIGHT_1203_ANSWER}) == []
+
+
+def test_인사이트_프롬프트가_자리별_상한을_말한다():
+    import inspect
+    from pipeline import summarize as sm
+    src = inspect.getsource(sm)
+    assert "중립 사실로 조용히 닫지 않습니다" in src
+    assert "상한은 자리마다 따로 셉니다" in src
+    assert "소리 내어 읽었을 때 친구에게 할 법한 말인가" in src  # 관용구 기준

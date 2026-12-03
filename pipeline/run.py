@@ -892,19 +892,54 @@ _FANCY_WORDS = [
 ]
 
 
-def _lint_fancy_words(report_data: dict) -> list[str]:
-    """멋 부린 요약어. 신문 사설 말투라 독자가 AI처럼 읽는다."""
+# 신문 기사에서 그대로 옮겨오는 관용구. 기자는 알아도 독자는 모른다.
+# 2026-12-03에 "96세를 일기로 별세했어요"가 나가고 대표님에게
+# "~를 일기로 별세했어요. 가 무슨 말이야?"를 들었다. 일기(一期)가 한 생애라는
+# 뜻인데, 뜻을 알아야 읽히는 말은 초보 눈높이가 아니다. 대표님이 직접 쓴
+# 말이 정답지다 - "96세로 세상을 떠났습니다".
+_NEWSPAPER_IDIOMS = {
+    "일기로": "96세로 세상을 떠났어요",
+    "향년": "96세로",
+    "유명을 달리": "세상을 떠났어요",
+    "영면": "세상을 떠났어요",
+    "운명을 달리": "세상을 떠났어요",
+    "불구하고": "~인데도",
+    "것으로 전해졌": "~라고 합니다",
+    "것으로 알려졌": "~라고 합니다",
+}
+
+
+def _lint_newspaper_idioms(report_data: dict) -> list[str]:
+    """신문에서 그대로 옮겨온 관용구. 뜻을 알아야 읽히는 말은 쓰지 않는다."""
     out = []
+    for where, text in _text_spots(report_data):
+        for idiom, better in _NEWSPAPER_IDIOMS.items():
+            if idiom in text:
+                out.append(f'{where} - "{idiom}"은 신문 관용구다. '
+                           f'풀어서 쓴다 (예: "{better}")')
+                break
+    return out
+
+
+def _text_spots(report_data: dict) -> list[tuple[str, str]]:
+    """지면의 글 조각을 (자리 이름, 글)로 모은다."""
     spots = [(f"뉴스{i}", " ".join(
         ([c["body"]] if isinstance(c.get("body"), str) else [x for x in (c.get("body") or []) if isinstance(x, str)])
         + [c.get("why_for_workers") or ""]
-    )) for i, c in enumerate(report_data.get("news_cards") or [], 1)]
+    )) for i, c in enumerate(report_data.get("news_cards") or [], 1)
+        if isinstance(c, dict)]
     spots.append(("인사이트", report_data.get("insight") or ""))
     spots.append(("그룹톡 멘트", report_data.get("group_note") or ""))
     exp = report_data.get("explainer")
     if isinstance(exp, dict):
         spots.append(("기초다지기", exp.get("body") or ""))
-    for where, text in spots:
+    return spots
+
+
+def _lint_fancy_words(report_data: dict) -> list[str]:
+    """멋 부린 요약어. 신문 사설 말투라 독자가 AI처럼 읽는다."""
+    out = []
+    for where, text in _text_spots(report_data):
         for w in _FANCY_WORDS:
             if w in text:
                 out.append(
@@ -913,6 +948,11 @@ def _lint_fancy_words(report_data: dict) -> list[str]:
                 )
                 break
     return out
+
+
+# 독자를 옆에 세우는 말. 모양은 돌려쓰되 하나는 있어야 한다.
+_INSIGHT_CALL = ("같이", "지켜보", "보시죠", "보자구요", "봐요", "합시다",
+                 "알아둡시다", "챙겨", "기억해", "살펴보", "!")
 
 
 def _lint_insight_closing(report_data: dict) -> list[str]:
@@ -927,13 +967,22 @@ def _lint_insight_closing(report_data: dict) -> list[str]:
     sents = [x.strip() for x in _SENT_SPLIT_RE.split(insight) if x.strip()]
     if len(sents) < 2:
         return []
+    out = []
     last, prev = sents[-1], sents[-2]
     if _ending_kind(last) == "합니다체" and _ending_kind(prev) == "합니다체":
-        return [
+        out.append(
             f'insight - 끝 두 문장이 둘 다 합니다체다: "{prev[-14:]}" / '
             f'"{last[-14:]}". 마지막은 해요체나 느낌표로'
-        ]
-    return []
+        )
+    # 중립 사실로 조용히 닫지 않는다. 2026-11-06에 그룹톡 멘트에서 이미
+    # 고쳐진 것인데("다음 금통위가 11/26이에요." → "11/26로 같이 알아둡시다!")
+    # 인사이트 자리에는 적용하지 않고 있었다. 채널이 아니라 자리의 문제였다.
+    # 2026-12-03 나간 것: "다음 분기점은 12/9 FOMC예요."
+    #            대표님 수정: "...12/9 FOMC가 되네요. 같이 지켜보시죠!"
+    if not any(w in last for w in _INSIGHT_CALL):
+        out.append(f'insight - 중립 사실로 닫았다: "{last[-18:]}". '
+                   f"독자를 옆에 세우는 한마디를 붙인다")
+    return out
 
 
 _FU_STOPWORDS = {
@@ -1267,7 +1316,7 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
             + _lint_body_bang(report_data)
             + _lint_choppy_tails(report_data)
         ),
-        "멋 부린 말": _lint_fancy_words(report_data),
+        "멋 부린 말": _lint_fancy_words(report_data) + _lint_newspaper_idioms(report_data),
         "맺음 점검": (
             _lint_flat_closing(report_data)
             + _lint_closing_tic(report_data)
