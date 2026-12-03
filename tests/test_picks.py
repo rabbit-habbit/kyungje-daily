@@ -113,3 +113,44 @@ def test_누락_린트가_지면_전체를_훑는다():
     data["explainer"]["body"] = "워런 버핏은 이렇게 말했어요"
     assert not run_mod._lint_pick_missed(items, data)    # 기초 다지기에 있으면 통과
     assert run_mod._lint_pick_missed([], data) == []     # 지정이 없으면 볼 것도 없다
+
+
+# ── 기한과 우선순위 (2026-12-04 발행 전 연습에서 찾은 고장) ──────────────
+# prune은 발행이 끝난 뒤에 돌기 때문에, due가 기한을 안 보면 기한 넘긴
+# 소재가 그날 한 번 꺼내진 다음에 치워진다. 그리고 "오래된 것 먼저" 때문에
+# 그 묵은 소재가 오늘 지정한 소재를 밀어낸다.
+
+def test_기한_넘긴_소재는_꺼내지_않는다():
+    items = [{"date": "2026-11-20", "topic": "지나간 것", "slot": "auto", "done": None}]
+    assert pk.due(items, "2026-12-04") == []
+
+
+def test_기한_안쪽이면_못_실은_것도_꺼낸다():
+    # 휴장일에 걸려 못 나간 소재는 기한 안이면 다음 영업일에 나간다.
+    items = [{"date": "2026-12-02", "topic": "못 나간 것", "slot": "auto", "done": None}]
+    got = pk.due(items, "2026-12-04")
+    assert [x["topic"] for x in got] == ["못 나간 것"]
+
+
+def test_묵은_소재가_오늘_지정한_것을_밀어내지_않는다():
+    items = [
+        {"date": "2026-11-20", "topic": "지나간 것", "slot": "auto", "done": None},
+        {"date": "2026-12-04", "topic": "연말정산 환급", "slot": "explainer", "done": None},
+    ]
+    got = pk.due(items, "2026-12-04")
+    assert [x["topic"] for x in got] == ["연말정산 환급"]
+
+
+def test_오늘_적힌_것이_기다린_것보다_먼저다():
+    # 둘 다 기한 안이어도 사람이 "오늘"이라고 못 박은 것이 이긴다.
+    items = [
+        {"date": "2026-12-02", "topic": "기다린 것", "slot": "auto", "done": None},
+        {"date": "2026-12-04", "topic": "오늘 것", "slot": "auto", "done": None},
+    ]
+    got = pk.due(items, "2026-12-04")
+    assert [x["topic"] for x in got] == ["오늘 것"]
+
+
+def test_내일_것은_오늘_꺼내지_않는다():
+    items = [{"date": "2026-12-05", "topic": "내일 것", "slot": "auto", "done": None}]
+    assert pk.due(items, "2026-12-04") == []

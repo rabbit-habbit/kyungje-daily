@@ -96,15 +96,34 @@ def add(items: list[dict], topic: str, when: str, slot: str = "auto") -> list[di
 
 
 def due(items: list[dict], today: str) -> list[dict]:
-    """오늘 꺼낼 것. 하루 한 개라 사실상 0개 아니면 1개다."""
+    """오늘 꺼낼 것. 하루 한 개라 사실상 0개 아니면 1개다.
+
+    기한을 여기서 다시 본다. prune도 같은 기한을 보지만 prune은 발행이
+    **끝난 뒤에** 돌기 때문에, due가 안 보면 기한 넘긴 소재가 그날 한 번
+    꺼내진 다음에 치워진다. 그리고 아래 "오래된 것 먼저" 때문에 그 묵은
+    소재가 오늘 지정한 소재를 밀어낸다. 2026-12-04에 실제로 그랬다.
+
+    오늘 날짜로 적힌 것이 있으면 그것이 이긴다. 사람이 "오늘"이라고 못 박은
+    것이기 때문이다. 없으면 기다린 것 중 가장 오래된 것을 꺼낸다.
+    """
     t = _parse(today)
     if not t:
         return []
-    out = [
-        it for it in items
-        if not it.get("done") and (_parse(it.get("date", "")) or t + timedelta(days=999)) <= t
-    ]
-    return sorted(out, key=lambda x: x.get("date", ""))[:1]
+    cutoff = t - timedelta(days=EXPIRE_DAYS)
+    live = []
+    for it in items:
+        if it.get("done"):
+            continue
+        d = _parse(it.get("date", ""))
+        if not d or d > t or d < cutoff:
+            continue
+        live.append(it)
+    if not live:
+        return []
+    for it in live:
+        if _parse(it.get("date", "")) == t:
+            return [it]
+    return sorted(live, key=lambda x: x.get("date", ""))[:1]
 
 
 def close(items: list[dict], closed: list[dict], today: str) -> list[dict]:
