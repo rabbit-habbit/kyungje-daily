@@ -386,3 +386,37 @@ def test_프롬프트에_모양_규칙이_있고_모순_문구가_없다():
     assert "무슨일 때문인지 정리해 봤습니다!" in src
     # 종결어미를 금지한 것으로 읽히면 안 된다.
     assert "종결어미를 금지하는 말이 아니다" in src
+
+
+# ── 2026-12-03 버핏 별세 멘트에서 대표님이 고친 두 가지 ────────────────────
+# 내가 쓴 것: "...세상을 떠났습니다ㅠ ... 무엇을 지켰을까요."
+# 대표님 수정: "...세상을 떠났습니다. ... 무엇을 지켰을까요?"
+NOTE_1203_MINE = ("워런 버핏이 96세로 세상을 떠났습니다ㅠ 코스피는 6거래일째 오르고 "
+                  "12/9 미국 금리 인상은 확정인데, 이런 장에서 그는 무엇을 지켰을까요.")
+NOTE_1203_ANSWER = ("워런 버핏이 96세로 세상을 떠났습니다. 코스피는 6거래일째 오르고 "
+                    "12/9 미국 금리 인상은 확정인데, 이런 장에서 그는 무엇을 지켰을까요?")
+
+
+def test_부고에_자모를_붙이면_걸린다():
+    from pipeline.run import _lint_group_note
+    out = _lint_group_note(NOTE_1203_MINE, [])
+    assert any("부고에 자모" in m for m in out), out
+
+
+def test_질문을_마침표로_닫으면_걸린다():
+    from pipeline.run import _lint_group_note
+    out = _lint_group_note(NOTE_1203_MINE, [])
+    assert any("물음표" in m for m in out), out
+
+
+def test_1203_정답지는_걸리지_않는다():
+    """정답지를 거는 린트는 틀린 린트다. 세 번째로 박아두는 경계다."""
+    from pipeline.run import _lint_group_note
+    assert _lint_group_note(NOTE_1203_ANSWER, []) == []
+
+
+def test_부고가_아닌_날은_자모를_쓸_수_있다():
+    """가라앉은 날과 부고는 다른 날이다. ㅠ 자체를 막는 규칙이 아니다."""
+    from pipeline.run import _lint_group_note
+    note = "주담대 금리가 14년 만에 최고예요ㅠ 왜 이런 일이 생기는지 정리해봤습니다!"
+    assert not any("부고" in m for m in _lint_group_note(note, []))

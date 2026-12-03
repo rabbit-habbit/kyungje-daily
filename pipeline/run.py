@@ -350,6 +350,19 @@ def _note_habits(note: str) -> set[str]:
     return habits
 
 
+# 부고에는 자모를 붙이지 않는다. 2026-12-03 버핏 별세 멘트에 내가 "ㅠ"를
+# 넣었고 대표님이 지웠다. "가라앉은 날 ㅠ"라는 규칙(2026-11-06)이 사람의
+# 죽음까지 와버린 것이다. 자모는 톤을 얹는 장치고, 부고에 톤을 얹으면
+# 가벼워진다. 가라앉은 날과 부고는 다른 날이다.
+_OBITUARY_WORDS = ("별세", "타계", "부고", "영면", "세상을 떠", "숨졌", "숨을 거")
+_JAMO_MARKS = ("ㅠ", "ㅜ", "ㅎㅎ", "ㅋㅋ")
+
+# 질문으로 닫으면 물음표로 닫는다. 같은 날 "지켰을까요."의 마침표가 "?"로
+# 고쳐졌다. 마침표를 찍으면 독자에게 묻는 말이 혼잣말로 읽힌다.
+# 서술에도 쓰일 수 있는 어미("지나요")는 넣지 않는다. 걸릴 자리만 센다.
+_QUESTION_TAILS = ("까요", "인가요", "는가요", "건가요", "을까", "ㄹ까")
+
+
 def _lint_group_note(note: str, recent: list[str]) -> list[str]:
     """멘트의 마무리가 굳어가는지 본다. 막지는 않고 드러내기만 한다."""
     if not note:
@@ -375,6 +388,18 @@ def _lint_group_note(note: str, recent: list[str]) -> list[str]:
     body = note.strip()
     if body.endswith("습니다.") or body.endswith("합니다."):
         out.append('합니다체를 마침표로 닫았다 - 느낌표로 맺거나 해요체로 바꿀 것')
+    # 질문으로 닫았으면 물음표로 닫는다.
+    if body.endswith("."):
+        stem = body[:-1].rstrip()
+        if any(stem.endswith(t) for t in _QUESTION_TAILS):
+            out.append('질문으로 닫았는데 마침표다 - 물음표로 닫을 것. '
+                       '마침표를 찍으면 묻는 말이 혼잣말로 읽힌다')
+    # 부고에는 자모를 붙이지 않는다.
+    if any(w in note for w in _OBITUARY_WORDS):
+        found = [m for m in _JAMO_MARKS if m in note]
+        if found:
+            out.append(f'부고에 자모("{found[0]}")를 붙였다 - 지울 것. '
+                       '가라앉은 날과 부고는 다른 날이다')
     # 자료 소개 투. 링크가 이미 같이 나가므로 매일 쓸 말이 아니다.
     # "뒀"만 보던 걸 "놨"까지 넓혔다. 2026-11-05 "차근차근 풀어놨어요!"가
     # 같은 투인데 빠져나갔다.
@@ -680,6 +705,21 @@ _BAD_NEWS_WORDS = (
 )
 
 
+# 낱말이 더 긴 말에 박혀 있으면 세지 않는다. 2026-12-03에 "분위기가 완전히
+# 달라졌어요!"가 "위기"로 걸렸다. 반가운 문장인데 느낌표를 떼라고 했고,
+# 자동 교정(`_drop_bad_news_bang`)은 같은 기준이라 조용히 떼어냈을 것이다.
+# 한국어는 낱말 경계가 공백으로 안 끊기니 포함어를 직접 지워놓고 센다.
+_BAD_NEWS_EXCEPT = ("분위기", "사고팔", "사고파", "사고 싶", "사고싶", "위기관리")
+
+
+def _bad_news_hits(sent: str) -> list[str]:
+    """이 문장이 나쁜 소식인가. 걸린 낱말을 돌려준다."""
+    clean = str(sent or "")
+    for t in _BAD_NEWS_EXCEPT:
+        clean = clean.replace(t, "")
+    return [w for w in _BAD_NEWS_WORDS if w in clean]
+
+
 def _lint_bang_on_bad_news(report_data: dict) -> list[str]:
     """나쁜 소식 문장에 붙은 느낌표를 잡는다.
 
@@ -703,7 +743,7 @@ def _lint_bang_on_bad_news(report_data: dict) -> list[str]:
             for sent in re.split(r"(?<=[.!?])\s+", chunk):
                 if "!" not in sent:
                     continue
-                hit = [w for w in _BAD_NEWS_WORDS if w in sent]
+                hit = _bad_news_hits(sent)
                 if hit:
                     out.append(
                         f"뉴스{i} - 나쁜 소식 문장에 느낌표가 붙었다"
@@ -733,7 +773,7 @@ def _drop_bad_news_bang(text: str) -> tuple[str, list[str]]:
 
     def sub(m):
         sent = m.group(0)
-        if any(w in sent for w in _BAD_NEWS_WORDS):
+        if _bad_news_hits(sent):
             changed.append(sent.strip()[-28:])
             return sent[:-1] + "."
         return sent

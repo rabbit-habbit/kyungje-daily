@@ -508,3 +508,29 @@ def test_나쁜_소식_느낌표는_기계가_고친다():
     assert nums(data) == before
     assert data["news_cards"][0]["why_for_workers"].endswith("처음이에요!")
     assert _lint_bang_on_bad_news(data) == []
+
+
+# ── 나쁜 소식 판정이 더 긴 말을 쪼개 읽지 않는다 ─────────────────────────
+# 2026-12-03: "분위기가 완전히 달라졌어요!"가 "위기"로 걸렸다. 반가운 문장이고,
+# 자동 교정은 같은 기준이라 느낌표를 조용히 떼어냈을 것이다.
+def test_분위기는_위기가_아니다():
+    from pipeline.run import _bad_news_hits, _drop_bad_news_bang
+    assert _bad_news_hits("불과 2주 만에 분위기가 완전히 달라졌어요!") == []
+    out, changed = _drop_bad_news_bang("분위기가 완전히 달라졌어요!")
+    assert out.endswith("!"), out
+    assert changed == []
+
+
+def test_사고팔다는_사고가_아니다():
+    from pipeline.run import _bad_news_hits
+    assert _bad_news_hits("군중 심리를 따라 사고팔지 마세요") == []
+    assert _bad_news_hits("사고 싶은 종목이 생겼어요") == []
+
+
+def test_진짜_나쁜_소식은_그대로_걸린다():
+    from pipeline.run import _bad_news_hits, _drop_bad_news_bang
+    assert "위기" in _bad_news_hits("외환위기 수준의 충격이에요")
+    assert "급락" in _bad_news_hits("증시가 급락했어요")
+    out, changed = _drop_bad_news_bang("유조선이 기뢰에 피격됐습니다!")
+    assert out.endswith("."), out
+    assert changed
