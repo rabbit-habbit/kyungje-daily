@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from pipeline import build_inline, fetch_indicators, fetch_rss, notify_kakao, products, render_report  # noqa: E402
 from pipeline import followups as fu  # noqa: E402
+from pipeline import picks as pk  # noqa: E402
 from pipeline import summarize as sm  # noqa: E402
 
 load_dotenv(override=True)
@@ -901,6 +902,23 @@ _FU_STOPWORDS = {
 }
 
 
+def _lint_pick_missed(pick_items: list[dict], report_data: dict) -> list[str]:
+    """대표님이 지정한 소재가 지면에서 통째로 빠졌는지 본다.
+
+    교열으로 못 고친다 (없는 꼭지를 지어내게 된다). 팔로업 누락과 같은 취급으로
+    Actions 경고만 띄운다. 제대로 다뤘는지는 사람이 읽고 판단한다.
+    """
+    if not pick_items:
+        return []
+    surface = json.dumps(report_data, ensure_ascii=False)
+    out = []
+    for it in pick_items:
+        topic = str(it.get("topic") or "")
+        if topic and not pk.covered(topic, surface):
+            out.append(f"지정 소재 '{topic}'이 지면에 한 번도 안 나왔다")
+    return out
+
+
 def _lint_followup_missed(due_items: list[dict], report_data: dict) -> list[str]:
     """오늘 꺼낸 팔로업이 본문에 실리지 않았으면 알린다.
 
@@ -1312,12 +1330,25 @@ def run(
         logger.exception("팔로업을 꺼내지 못했다 - 없는 셈 치고 간다")
         fu_items, fu_due = [], []
 
+    # 대표님이 "이건 다뤄줘"라고 적어둔 소재도 같이 꺼낸다. 하루 한 개다.
+    pk_items, pk_due = [], []
+    try:
+        pk_items = pk.load()
+        pk_due = pk.due(pk_items, date_str)
+        for it in pk_due:
+            logger.info("지정 소재를 오늘 프롬프트에 넣는다: %s (자리: %s)",
+                        it.get("topic", "")[:50], it.get("slot"))
+    except Exception:  # noqa: BLE001
+        logger.exception("지정 소재를 꺼내지 못했다 - 없는 셈 치고 간다")
+        pk_items, pk_due = [], []
+
     logger.info("[3/4] Claude API 통합 요약 (news 5 + insight + explainer + ideas + outlook)...")
     summary = sm.summarize(
         episode_dict,
         ind_data,
         use_web_search=use_search,
         followup_block=_safe(lambda: fu.as_prompt_block(fu_due, date_str), "", "팔로업 블록"),
+        pick_block=_safe(lambda: pk.as_prompt_block(pk_due, date_str), "", "지정 소재 블록"),
     )
     if save_intermediate:
         (out_dir / "summary.json").write_text(
@@ -1412,6 +1443,14 @@ def run(
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=팔로업 누락 {len(missed)}건::{' / '.join(missed)}", flush=True)
 
+    pick_missed = _safe(lambda: _lint_pick_missed(pk_due, report_data), [], "지정 소재 누락")
+    if pick_missed:
+        logger.warning("  ⚠️  지정했는데 안 실린 소재 %d건:", len(pick_missed))
+        for msg in pick_missed:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=지정 소재 누락::{' / '.join(pick_missed)}", flush=True)
+
     # 오늘 꺼낸 것은 닫고, 오늘 새로 약속한 것은 받아 적는다.
     try:
         fu_items = fu.close(fu_items, fu_due, date_str)
@@ -1426,6 +1465,15 @@ def run(
         fu.save(fu_items)
     except Exception:  # noqa: BLE001
         logger.exception("팔로업을 갱신하지 못했다 - 발행은 그대로 간다")
+
+    # 꺼낸 지정 소재는 그날 닫는다. 안 닫으면 매일 같은 소재가 따라붙는다.
+    try:
+        if pk_due:
+            pk_items = pk.close(pk_items, pk_due, date_str)
+        pk_items = pk.prune(pk_items, date_str)
+        pk.save(pk_items)
+    except Exception:  # noqa: BLE001
+        logger.exception("지정 소재 창고를 갱신하지 못했다 - 발행은 그대로 간다")
 
     if save_intermediate:
         (out_dir / "report_data.json").write_text(

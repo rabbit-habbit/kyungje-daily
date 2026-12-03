@@ -878,7 +878,7 @@ def _build_system_prompt(with_search: bool) -> str:
 
 
 def _build_user_prompt(
-    episode: dict, indicators: dict, followup_block: str = ""
+    episode: dict, indicators: dict, followup_block: str = "", pick_block: str = ""
 ) -> str:
     """기존 형식 indicators({indicators: {usd_krw: {...}}, policy_rates: {...}})를 받음."""
     title = episode.get("title", "")
@@ -996,7 +996,7 @@ def _build_user_prompt(
 [오늘 경제지표]
 수집 시점: {fetched_line}
 {indicators_text}
-{history_text}{notes_text}{prev_news_text}{followup_block}
+{history_text}{notes_text}{prev_news_text}{followup_block}{pick_block}
 위 정보를 바탕으로 통합 보고서 데이터를 생성하세요. web_search로 손경제 3개 토픽의
 출처 + 추가 뉴스 2개 + 기준금리 전망을 조사하세요.
 
@@ -1034,6 +1034,7 @@ def summarize(
     max_search_uses: int = 8,
     model: Optional[str] = None,
     followup_block: str = "",
+    pick_block: str = "",
 ) -> dict:
     """Claude API 단일 호출로 통합 보고서 데이터 생성."""
     model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
@@ -1049,7 +1050,7 @@ def summarize(
             }
         )
 
-    user_prompt = _build_user_prompt(episode, indicators, followup_block)
+    user_prompt = _build_user_prompt(episode, indicators, followup_block, pick_block)
 
     # JSON 파싱 실패 시 최대 1회 자동 재시도 (LLM이 가끔 형식 어긋난 응답 반환).
     MAX_ATTEMPTS = 2
