@@ -60,6 +60,70 @@ jobs:
             echo "세션 secret 없음 · 로그인으로 fallback"
           fi
 
+      - name: 오늘 이미 보냈는지 확인 (중복 발송 차단)
+        id: once
+        # 2026-12-04에 그룹톡이 10:08·10:12 두 번 나갔다. 유료 구독자에게
+        # 같은 것을 두 번 보낸 것이다. 그날의 원인(저장소 schedule cron)은
+        # 따로 떼어냈지만, publ-post가 두 번 걸리는 **어떤** 경로든 같은 일이
+        # 일어난다 - 수동 재실행, 재시도, 나중에 백업 cron을 다시 넣는 경우.
+        # 그래서 발송 자체를 하루 한 번으로 막는다.
+        #
+        # 표식을 저장소에 커밋하는 방식은 이 워크플로에 push 권한을 줘야 하고
+        # push가 또 실패할 수 있다. 대신 GitHub에 이미 있는 사실을 묻는다 -
+        # 오늘 publ-post 런 중 발송 단계가 success인 것이 있는가.
+        #
+        # 안전 방향은 "안 보내는 쪽"이다. 대표님: "그룹톡 2번 나간건 치명타야".
+        # 검사를 못 하면 발송하지 않고 빨갛게 죽는다. 그 경우 로그를 보고
+        # force=true로 다시 실행한다. 못 보낸 날은 눈에 띄지만 두 번 보낸
+        # 날은 되돌릴 수 없다.
+        #
+        # 아직 돌고 있는 형제 런은 결론이 null이라 걸리지 않는다. 그래서
+        # 서로 막아 아무것도 안 나가는 일은 생기지 않는다.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "already_sent=false" >> "$GITHUB_OUTPUT"
+            echo "force=true - 중복 검사를 건너뜁니다"
+            exit 0
+          fi
+
+          TODAY=$(date +%F)   # job env의 TZ=Asia/Seoul 기준
+          echo "오늘(KST): $TODAY"
+
+          if ! RUNS=$(gh api \
+                "repos/${{ github.repository }}/actions/workflows/publ-post.yml/runs?per_page=50" \
+                --jq "[.workflow_runs[]
+                       | select((.created_at | fromdateiso8601 + 32400 | strftime(\"%Y-%m-%d\")) == \"$TODAY\")
+                       | select(.id != ${{ github.run_id }})
+                       | .id] | .[]"); then
+            echo "::error::중복 검사를 못 했습니다 (GitHub API 실패). 안전을 위해 발송하지 않습니다."
+            echo "로그를 확인한 뒤, 오늘 그룹톡이 아직 안 갔다면 force=true로 다시 실행하세요."
+            exit 1
+          fi
+
+          SENT=false
+          for rid in $RUNS; do
+            if ! CONC=$(gh api "repos/${{ github.repository }}/actions/runs/${rid}/jobs" \
+                  --jq '[.jobs[].steps[]
+                         | select(.name == "Post today'"'"'s brief to publ group chat")
+                         | .conclusion] | join(",")'); then
+              echo "::error::런 ${rid}의 단계를 못 읽었습니다. 안전을 위해 발송하지 않습니다."
+              exit 1
+            fi
+            echo "  런 ${rid} 발송 단계: ${CONC:-없음}"
+            case ",${CONC}," in *,success,*) SENT=true ;; esac
+          done
+
+          if [ "$SENT" = "true" ]; then
+            echo "already_sent=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::오늘 그룹톡은 이미 발송됐습니다. 중복을 막기 위해 보내지 않습니다."
+          else
+            echo "already_sent=false" >> "$GITHUB_OUTPUT"
+            echo "오늘 발송 기록 없음 - 보냅니다"
+          fi
+
       - name: 그룹톡 보류 여부 확인
         id: hold
         run: |
@@ -75,13 +139,16 @@ jobs:
 
       - name: Post today's brief to publ group chat
         # publ 관리자 콘솔 세션이 24시간 미만이라 매일 fresh 로그인이 더 안정적
-        if: steps.hold.outputs.held != 'true'
+        # ★ 단계 이름을 바꾸면 위 중복 검사가 조용히 무력해진다. 같이 고칠 것.
+        if: steps.hold.outputs.held != 'true' && steps.once.outputs.already_sent != 'true'
         run: python pipeline/notify_publ.py --today --no-session
 
       - name: Trigger publ-article workflow
         # 보류 중에도 아티클은 나간다. 그룹톡만 멈추는 게 목적이고,
         # force 재실행 때 또 만들면 같은 날 아티클이 두 개가 된다.
-        if: inputs.force != true
+        # 오늘 이미 보낸 런이 있으면 아티클도 안 건다 - 2026-12-04에 같은
+        # 제목의 아티클이 두 개 올라간 경로가 이것이다.
+        if: inputs.force != true && steps.once.outputs.already_sent != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
