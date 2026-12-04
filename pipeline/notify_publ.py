@@ -187,6 +187,17 @@ def _perform_login(page, email: str, password: str) -> None:
     logger.info("로그인 성공 → %s", page.url)
 
 
+def _sent_mark() -> str:
+    """발송 흔적 표식 문자열.
+
+    워크플로의 중복 검사가 런 로그에서 이 문자열을 찾는다. 통째로 적어두면
+    검사 스크립트 쪽에서도 같은 문제가 생기므로(런 로그에 스크립트가 그대로
+    찍힌다) 양쪽 모두 글자를 끊어서 다룬다. 바꿀 때는 publ-post.yml의
+    MARK 패턴도 같이 바꿀 것.
+    """
+    return "GROUPTALK" + "_SENT_MARK"
+
+
 def _send_message(page, room_url: str, message: str) -> None:
     logger.info("채팅방 이동: %s", room_url)
     page.goto(room_url, wait_until="networkidle")
@@ -211,6 +222,19 @@ def _send_message(page, room_url: str, message: str) -> None:
         page.wait_for_timeout(2_000)
     except Exception:
         pass
+
+    # ★ 발송 흔적 표식. 다음 런의 중복 검사(.github/workflows/publ-post.yml의
+    #   "오늘 이미 보냈는지 확인")가 런 로그에서 이 줄을 찾는다.
+    #
+    #   Enter를 누른 뒤로는 메시지가 **이미 나갔을 수 있다.** 그래서 뒤에서
+    #   무엇이 실패하든 표식을 먼저 남긴다. 2026-12-04에는 단계 결론만 보고
+    #   판정했는데, 메시지가 나간 **직후에** 죽은 런은 결론이 failure라
+    #   다음 런이 또 보낼 수 있었다.
+    #
+    #   표식의 뜻은 "보냈다"가 아니라 "보냈을 수 있다"다. Enter도 버튼도
+    #   안 먹은 날에는 거짓으로 남고, 그날 발송이 하루 밀린다. 그건
+    #   force=true로 복구된다. 두 번 보내는 쪽은 복구가 안 된다.
+    print(_sent_mark(), flush=True)
 
     # Enter가 안 먹으면 (일부 에디터는 Enter=줄바꿈) 버튼 클릭
     # 이미 전송됐으면 input이 비어있을 것
