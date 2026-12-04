@@ -1,16 +1,25 @@
 name: Daily Brief
 
+# 트리거는 cron-job.org가 매일 10:00 KST에 거는 workflow_dispatch 하나다.
+#
+# 저장소 자체 schedule cron 3개(08:50·09:20·09:50 KST)는 2026-12-04에 떼어냈다.
+# 그날 10:05에 뜬 schedule 런이 그룹톡과 아티클을 두 번 내보냈다. 아티클은
+# 덮어쓰지 않고 새로 만들어서 같은 글이 두 개 올라갔다.
+#
+# 이유는 GitHub이 schedule 런의 커밋을 **런이 만들어진 시점에 고정**하는 데
+# 있다. 10:00 런이 브리핑을 push한 건 10:06이라 그 고정 뒤였고, 10:05 런은
+# 오늘 브리핑이 없는 과거를 체크아웃했다. 그래서 아래 archive 가드가
+# "오늘 것 없음"으로 읽고 전체를 다시 생성한 뒤 publ을 또 걸었다.
+# concurrency는 순서만 세워주고 커밋 고정은 풀어주지 않는다.
+#
+# 12/2·12/3에 안 터진 건 그때 schedule이 07시대에 떠서 손경제 방송(08:30)
+# 전이라 RSS 단계에서 죽었기 때문이다. 뜨는 시각에 따라 갈리는 문제였다.
+#
+# cron-job.org가 죽으면 그날은 아무것도 안 나간다. 백업을 다시 두려면
+# 아래 "origin/main 동기화"가 있으므로 중복은 안 나지만, GitHub이 schedule을
+# 07시대에 띄우면 RSS 단계에서 빨간 줄이 남는다. schedule 이벤트일 때만
+# "방송 없음"을 조용한 skip으로 처리한 다음에 다시 넣는다.
 on:
-  schedule:
-    # 매일 평일 (월-금) KST 08:50 시작 · 다중 cron으로 신뢰성 보강.
-    # 손경제 팟캐스트는 08:30 KST 발행 · CDN 반영 여유 20분 확보 위해 08:50로 설정.
-    # (이전 08:37은 RSS 반영 전이라 전날 에피소드를 재픽하는 사고 발생)
-    # GitHub Actions schedule은 best-effort라 skip되는 경우가 있어 3번 시도.
-    # run.py가 같은 날 archive 존재 시 자동 skip (idempotent) → 비용은 한 번분만.
-    # ※ UTC 기준. KST = UTC+9. KST 월-금 아침이면 UTC는 일-목 전날 밤.
-    - cron: '50 23 * * 0-4'  # KST 08:50 (1차, 주요 트리거)
-    - cron: '20 0 * * 1-5'   # KST 09:20 (백업1)
-    - cron: '50 0 * * 1-5'   # KST 09:50 (백업2)
   workflow_dispatch:
     inputs:
       force:
@@ -80,6 +89,26 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: origin/main 동기화 (고정된 커밋이 과거를 보는 것을 막는다)
+        # checkout은 런이 만들어진 시점의 커밋을 가져온다. 큐에 밀려 늦게
+        # 시작한 런은 그 사이에 올라간 오늘 브리핑을 못 본다. 그러면 아래
+        # archive 가드가 헛돌고, 전체를 다시 생성한 뒤 publ을 또 걸어서
+        # 그룹톡·아티클이 두 번 나간다 (2026-12-04에 실제로 그랬다).
+        #
+        # 그래서 파이프라인을 돌리기 전에 지금의 main으로 맞춘다. 이 단계
+        # 전에는 아무것도 안 고쳤으므로 reset --hard가 버릴 것이 없다.
+        # push가 non-fast-forward로 거부되는 것도 같이 막아준다.
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          BEFORE=$(git rev-parse HEAD)
+          git reset --hard FETCH_HEAD
+          AFTER=$(git rev-parse HEAD)
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "::notice::체크아웃이 과거였다 - $BEFORE → $AFTER 로 맞췄다"
+          else
+            echo "체크아웃이 최신이다 ($AFTER)"
+          fi
 
       - name: Run pipeline (RSS → indicators → Claude → render → push)
         id: pipeline
