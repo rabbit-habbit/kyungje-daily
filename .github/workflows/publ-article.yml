@@ -8,6 +8,11 @@ on:
   # publ-post.yml이 성공하면 gh workflow run으로 직접 트리거함 (중복 방지).
   # 수동 실행도 지원.
   workflow_dispatch:
+    inputs:
+      force:
+        description: '같은 제목 글이 이미 있어도 새로 등록 (기존 글은 지워주지 않음)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,7 +59,19 @@ jobs:
 
       - name: Post today's brief as publ article
         # publ 관리자 콘솔 세션이 24시간 미만이라 매일 fresh 로그인이 더 안정적
-        run: python pipeline/notify_publ_article.py --today --no-session
+        #
+        # 같은 제목 글이 이미 있으면 스크립트가 만들지 않고 초록으로 끝낸다
+        # (2026-12-04에 같은 글이 두 개 올라간 경로가 이 워크플로의 수동
+        # 재실행이었다). 내용을 고쳐 다시 올릴 때만 force를 켠다 - 켜도
+        # 기존 글은 지워주지 않으니, 지우고 나서 켤 것.
+        run: |
+          set -eu
+          ARGS="--today --no-session"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="$ARGS --force"
+            echo "force=true - 중복 검사를 건너뜁니다"
+          fi
+          python pipeline/notify_publ_article.py $ARGS
 
       - name: Upload debug artifact (on failure)
         if: failure()
