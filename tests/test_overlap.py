@@ -266,3 +266,105 @@ def test_프롬프트가_상한으로_말한다():
     assert "며칠째 연속" in src          # 새 정보가 아니라고 못 박는다
     assert "그날 결론이 나는 경우" in src  # 예외는 하나뿐
     assert "우선 검토하세요" not in src    # 권유 문구는 지웠다
+
+
+# ── 결론 나는 날 예외 / 결론 전 재탕 ────────────────────────────────
+#
+# 2026-12-07 지면에 12/9 FOMC가 12/2에 이어 다시 실렸다. 그런데 결론은
+# 12/9가 아니다 - 미국 현지 12/9 발표가 한국시각 12/10 새벽 4시라
+# **12/10 지면**이 결과를 전하는 날이다. 프롬프트에는 "그날 결론이 나는
+# 경우"가 예외로 적혀 있었지만 린트는 그걸 몰라서, 결과 발표일마다 가짜
+# 경고가 떴다. 반대로 상한(이틀 연속)만 보니 하루 걸러 실으면 안 걸려서
+# 예고가 결론일까지 반복될 수 있었다.
+
+PREV_1207 = [
+    ("2026-12-07", [
+        "📉 엔비디아·오픈AI 쇼크…코스피 출렁이는 월요일",
+        "🪙 AI가 비트코인 암호를 뚫는다?…일주일 새 30% 폭락",
+        "🏦 주담대 변동형 비중 61.9%…금리 인상기 '부메랑' 경고",
+        "🇺🇸 12/9 FOMC 25bp 추가 인상 전망…점도표도 주목",
+        "🌡️ 12월인데 반바지 특수…기후위기 비용은 GDP 2.5%",
+    ]),
+]
+FU_FOMC = {
+    "date": "2026-12-10",
+    "note": "12/9 FOMC 결과 및 점도표 공개(한국시각 12/10 새벽 4시). "
+            "0.25%p 인상 단행 여부, 내년 금리 경로 점도표 변화 확인",
+}
+FU_MPC = {
+    "date": "2026-12-15",
+    "note": "11/26 금통위 의사록 공개. 위원별 소수의견 확인, 추가 인상 신호 있는지",
+}
+CARD_1210 = ["🇺🇸 FOMC 25bp 인상 확정…점도표는 2027년 두 차례"]
+
+
+def test_결론_나는_날이면_면제한다():
+    """12/10은 결과를 전하는 날이다. 예고 재탕이 아니다."""
+    from pipeline.run import _lint_repeat_across_days
+    out = _lint_repeat_across_days(_titled(CARD_1210), PREV_1207, due_items=[FU_FOMC])
+    assert out == [], out
+
+
+def test_예고를_안_해둔_사건은_면제받지_못한다():
+    """면제는 미리 적어둔 팔로업으로만 받는다. 당일에 둘러댈 수 없다."""
+    from pipeline.run import _lint_repeat_across_days
+    assert _lint_repeat_across_days(_titled(CARD_1210), PREV_1207) != []
+    assert _lint_repeat_across_days(_titled(CARD_1210), PREV_1207, due_items=[]) != []
+
+
+def test_다른_사건_팔로업으로는_면제되지_않는다():
+    """금통위 메모가 FOMC 카드와 2개(인상·추가) 맞는다. 그걸로 면제되면 안 된다."""
+    from pipeline.run import _lint_repeat_across_days
+    out = _lint_repeat_across_days(_titled(CARD_1210), PREV_1207, due_items=[FU_MPC])
+    assert out != [], "엉뚱한 팔로업으로 면제됐다"
+
+
+def test_조사_때문에_면제가_새지_않는다():
+    """"점도표도"와 "점도표"는 글자가 다르다. 그대로 맞추면 겹침이 2개로 나와
+    면제가 아예 발동하지 않았다 (2026-12-07 실측)."""
+    from pipeline.run import _followup_shared, _title_terms, _CROSS_DAY_EXEMPT_TERMS
+    terms = _title_terms("🇺🇸 12/9 FOMC 25bp 추가 인상 전망…점도표도 주목")
+    assert len(terms & _title_terms(FU_FOMC["note"])) < _CROSS_DAY_EXEMPT_TERMS  # 옛 방식
+    assert len(_followup_shared(terms, FU_FOMC["note"])) >= _CROSS_DAY_EXEMPT_TERMS
+    # 면제 기준은 경고 기준보다 높다 - 거짓 면제가 거짓 경고보다 비싸다
+    from pipeline.run import _CROSS_DAY_MIN_TERMS
+    assert _CROSS_DAY_EXEMPT_TERMS > _CROSS_DAY_MIN_TERMS
+
+
+def test_결론_전에_또_실으면_잡는다():
+    """12/8·12/9에 또 실으면 독자는 같은 예고를 네 번 읽는다."""
+    from pipeline.run import _lint_early_rerun
+    out = _lint_early_rerun(_titled(PREV_1207[0][1]), [FU_FOMC])
+    assert len(out) == 1, out
+    assert out[0].startswith("뉴스4"), out
+    assert "2026-12-10" in out[0] and "그날까지는 싣지 않는다" in out[0], out
+
+
+def test_결론일_당일에는_조기_재탕이_아니다():
+    """그날이 되면 그 팔로업은 꺼내지고(due) 남은 것(pending)에서 빠진다."""
+    from pipeline.run import _lint_early_rerun
+    assert _lint_early_rerun(_titled(CARD_1210), []) == []
+
+
+def test_관계없는_카드는_조기_재탕이_아니다():
+    from pipeline.run import _lint_early_rerun
+    out = _lint_early_rerun(_titled(PREV_1207[0][1][:3]), [FU_FOMC])
+    assert out == [], out
+
+
+def test_조기_재탕도_교열에_넣지_않는다():
+    """한 장을 버려야 고쳐진다. 돌려주면 없는 뉴스를 지어낸다."""
+    src = inspect.getsource(run_mod._writing_lints_for)
+    assert "_lint_early_rerun" not in src
+    assert "_lint_early_rerun" in inspect.getsource(run_mod.run)
+
+
+def test_프롬프트가_한국시각으로_말한다():
+    """결론 나는 날을 미국 날짜로 읽으면 12/9에 없는 결과를 쓰게 된다."""
+    from pipeline import summarize as sm
+    src = inspect.getsource(sm._build_user_prompt)
+    assert "한국시각" in src
+    assert "12/10 지면" in src
+    assert "12/9가 아닙니다" in src
+    # 상한만으로는 하루 걸러 실으면 안 걸린다
+    assert "결론 날짜가 아직 오지 않은 사건은 그 날짜까지 다시 싣지 않습니다" in src

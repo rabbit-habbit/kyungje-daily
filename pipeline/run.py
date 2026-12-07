@@ -1010,8 +1010,17 @@ def _lint_pick_missed(pick_items: list[dict], report_data: dict) -> list[str]:
 
 _CROSS_DAY_MIN_TERMS = 2
 
+# 예외(결론 나는 날)와 조기 재탕 판정에 쓰는 임계값. 경고는 2개에서 걸리는데
+# 면제는 3개를 요구한다. **일부러 비대칭이다** - 거짓 경고는 사람이 읽고
+# 넘기면 되지만, 거짓 면제는 진짜 재탕을 조용히 통과시킨다.
+_CROSS_DAY_EXEMPT_TERMS = 3
 
-def _lint_repeat_across_days(report_data: dict, prev_news: list) -> list[str]:
+
+def _lint_repeat_across_days(
+    report_data: dict,
+    prev_news: list,
+    due_items: list[dict] | None = None,
+) -> list[str]:
     """어제·그제 실은 사건이 오늘 또 실렸는지 본다.
 
     2026-12-03 대표님: "2번 카드는 어제랑 겹쳐". 12/9 FOMC가 12/1 "인상 유력"
@@ -1035,6 +1044,17 @@ def _lint_repeat_across_days(report_data: dict, prev_news: list) -> list[str]:
         mine = _title_terms(str(card.get("title") or ""))
         if not mine:
             continue
+
+        # ★ 예외: 오늘이 그 사건의 결론이 나는 날이면 재탕이 아니다.
+        #   프롬프트에는 이 예외가 글로 적혀 있었지만(STEP: 최근 발행본)
+        #   여기는 몰라서, 결론 발표일마다 가짜 경고가 떴다.
+        #
+        #   판정은 **그날 꺼내진 팔로업**으로 한다. 모델이 미리 "이 날 확인"
+        #   이라고 적어둔 것이라, 오늘 와서 "오늘이 결론일이라서요"라고
+        #   둘러댈 수 없다. 예고를 안 해둔 사건은 면제받지 못한다.
+        if _exempt_by_followup(mine, due_items):
+            continue
+
         hits = []  # [(날짜, 겹친 낱말)]
         for entry in prev_news:
             try:
@@ -1058,6 +1078,76 @@ def _lint_repeat_across_days(report_data: dict, prev_news: list) -> list[str]:
         else:
             out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
                        f"내일은 싣지 않는다")
+    return out
+
+
+def _followup_shared(title_terms: set, note: str) -> set:
+    """카드 제목 낱말 중 팔로업 메모가 같이 말하는 것.
+
+    낱말을 글자 그대로 맞추면 조사 때문에 새어나간다. 2026-12-07 지면의
+    "점도표도 주목"은 메모의 "점도표"와 글자가 달라서 안 맞았고, 겹침이
+    2개로 나와 **면제가 아예 발동하지 않았다.** 기준을 2로 낮추는 것은
+    답이 아니다 - 같은 날 금통위 메모("추가 인상 신호")가 FOMC 카드와
+    2개(인상·추가)로 맞아 엉뚱한 면제를 줬다.
+
+    그래서 한쪽이 다른 쪽에 들어가 있으면(2글자 이상) 같은 말로 센다.
+    조사 목록을 들고 있지 않아도 "점도표 ⊂ 점도표도"가 잡힌다.
+    """
+    note_terms = _title_terms(note)
+    out = set()
+    for t in title_terms:
+        for n in note_terms:
+            if t == n or (len(n) >= 2 and n in t) or (len(t) >= 2 and t in n):
+                out.add(t)
+                break
+    return out
+
+
+def _exempt_by_followup(title_terms: set, due_items: list[dict] | None) -> bool:
+    """오늘 꺼내진 팔로업 중에 이 카드와 같은 사건이 있는가."""
+    for it in due_items or []:
+        if not isinstance(it, dict):
+            continue
+        if len(_followup_shared(title_terms, str(it.get("note") or ""))) >= _CROSS_DAY_EXEMPT_TERMS:
+            return True
+    return False
+
+
+def _lint_early_rerun(report_data: dict, pending_items: list[dict]) -> list[str]:
+    """결론 날짜가 아직 오지 않은 사건을 그 전에 또 실었는지 본다.
+
+    `_lint_repeat_across_days`는 "이틀 연속이 상한"만 본다. 그래서 하루
+    걸러 실으면 안 걸리고, 결론 발표일 직전까지 예고만 반복할 수 있다.
+    2026-12-07에 12/9 FOMC가 12/2에 이어 다시 실렸는데, 결론은 12/10
+    새벽(한국시각)이다. 12/8·12/9에 또 실으면 독자는 같은 예고를 네 번
+    읽고, 정작 결과가 나오는 12/10에는 "또 그 얘기"가 된다.
+
+    그래서 **예고한 날짜가 오기 전에는 그 사건을 다시 싣지 않는다.**
+    판정은 아직 날짜가 안 된 팔로업으로 한다. 결론일 당일에는 그 팔로업이
+    꺼내지므로 여기 걸리지 않고, `_lint_repeat_across_days`의 면제를 받는다.
+
+    짝인 두 린트와 같이 교열에 넣지 않는다. 한 장을 버려야 고쳐지는
+    지적이라 모델에게 돌려주면 없는 뉴스를 지어낸다.
+    """
+    cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
+    if not cards or not pending_items:
+        return []
+    out = []
+    for i, card in enumerate(cards, 1):
+        mine = _title_terms(str(card.get("title") or ""))
+        if not mine:
+            continue
+        for it in pending_items:
+            if not isinstance(it, dict):
+                continue
+            shared = _followup_shared(mine, str(it.get("note") or ""))
+            if len(shared) >= _CROSS_DAY_EXEMPT_TERMS:
+                words = "·".join(sorted(shared))
+                out.append(
+                    f"뉴스{i} - 결론은 {it.get('date')}에 나온다 ({words}). "
+                    f"그날까지는 싣지 않는다 - 결과가 나오는 날 자리를 준다"
+                )
+                break
     return out
 
 
@@ -1489,7 +1579,14 @@ def run(
         episode_dict,
         ind_data,
         use_web_search=use_search,
-        followup_block=_safe(lambda: fu.as_prompt_block(fu_due, date_str), "", "팔로업 블록"),
+        # ★ 오늘 꺼낼 것(due) 뒤에 아직 날짜가 안 온 예약(pending)도 붙인다.
+        #   안 붙이면 모델은 자기가 "12/10에 결론"이라고 적어둔 걸 오늘 못 본다.
+        #   날짜를 모르면 "그 날짜까지 참아라"를 지킬 방법이 없다.
+        followup_block=_safe(
+            lambda: fu.as_prompt_block(fu_due, date_str)
+            + fu.as_pending_block(fu.pending(fu_items, date_str), date_str),
+            "", "팔로업 블록",
+        ),
         pick_block=_safe(lambda: pk.as_prompt_block(pk_due, date_str), "", "지정 소재 블록"),
     )
     if save_intermediate:
@@ -1577,14 +1674,31 @@ def run(
             print(f"::warning title=카드 겹침 {len(overlap)}건::{' / '.join(overlap)}", flush=True)
 
     # 어제·그제 지면과의 겹침. 하루 안에서의 겹침과 같은 취급이다.
-    repeats = _safe(lambda: _lint_repeat_across_days(report_data, sm.recent_news_titles(exclude_date=date_str)),
-                    [], "어제와 겹침")
+    # fu_due를 넘기는 이유: 오늘이 결론 나는 날이면 재탕이 아니다.
+    repeats = _safe(lambda: _lint_repeat_across_days(
+                        report_data,
+                        sm.recent_news_titles(exclude_date=date_str),
+                        due_items=fu_due,
+                    ), [], "어제와 겹침")
     if repeats:
         logger.warning("  ⚠️  최근 발행본과 같은 사건 %d건:", len(repeats))
         for msg in repeats:
             logger.warning("       %s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=어제와 겹침 {len(repeats)}건::{' / '.join(repeats)}", flush=True)
+
+    # 결론 날짜가 아직 안 온 사건을 미리 또 실었는지. 상한(이틀 연속)만으로는
+    # 하루 걸러 실으면 안 걸려서 예고가 결론일까지 반복된다.
+    early = _safe(
+        lambda: _lint_early_rerun(report_data, fu.pending(fu_items, date_str)),
+        [], "결론 전 재탕",
+    )
+    if early:
+        logger.warning("  ⚠️  결론 전에 또 실은 사건 %d건:", len(early))
+        for msg in early:
+            logger.warning("       %s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=결론 전 재탕 {len(early)}건::{' / '.join(early)}", flush=True)
 
     # 팔로업 누락은 교열으로 못 고친다. 없는 뉴스를 지어내게 되기 때문이다.
     missed = _lint_followup_missed(fu_due, report_data)

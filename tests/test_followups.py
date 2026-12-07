@@ -98,3 +98,50 @@ def test_뻔한_낱말만_겹치는_것은_다룬_게_아니다():
     due = [{"date": "2026-12-02", "note": "미래대응기금 처리 결과 확인"}]
     report = {"news_cards": [{"body": ["결과를 확인해야 하는 상황이에요."]}]}
     assert _lint_followup_missed(due, report)
+
+
+# ── 아직 날짜가 안 온 예약을 모델에게 보여준다 ──────────────────────
+#
+# 오늘 꺼낼 것(due)만 넣으면 모델은 자기가 "12/10에 결론"이라고 적어둔 걸
+# 오늘 볼 수 없다. 날짜를 모르면 "그 날짜까지 참아라"를 지킬 수 없다.
+
+PENDING_ITEMS = [
+    {"date": "2026-12-10", "note": "12/9 FOMC 결과 및 점도표 공개(한국시각 12/10 새벽 4시)"},
+    {"date": "2026-12-15", "note": "11/26 금통위 의사록 공개"},
+    {"date": "2026-12-05", "note": "이미 지난 것", "done": "2026-12-05"},
+    {"date": "2026-12-08", "note": "오늘 꺼낼 것"},
+]
+
+
+def test_날짜_안_온_것만_예약으로_본다():
+    out = fu.pending(PENDING_ITEMS, "2026-12-08")
+    assert [it["date"] for it in out] == ["2026-12-10", "2026-12-15"]
+    # 오늘 꺼내는 것은 예약이 아니다 - 그건 due 블록이 맡는다
+    assert all(it["date"] != "2026-12-08" for it in out)
+    # 닫힌 것도 아니다
+    assert all(not it.get("done") for it in out)
+
+
+def test_결론일이_되면_예약에서_빠진다():
+    assert "2026-12-10" not in [it["date"] for it in fu.pending(PENDING_ITEMS, "2026-12-10")]
+
+
+def test_예약_블록이_날짜와_금지를_함께_말한다():
+    block = fu.as_pending_block(fu.pending(PENDING_ITEMS, "2026-12-08"), "2026-12-08")
+    assert "12/10" in block and "12/15" in block
+    assert "그날까지는 싣지 않는다" in block
+    assert "새 사실" in block  # 진짜 새 소식은 막지 않는다
+    assert "오늘 꺼낼 것" not in block
+
+
+def test_예약이_없으면_블록도_없다():
+    assert fu.as_pending_block([], "2026-12-08") == ""
+    assert fu.as_pending_block(fu.pending([], "2026-12-08"), "2026-12-08") == ""
+
+
+def test_예약_블록이_프롬프트에_들어간다():
+    import inspect
+    from pipeline import run as run_mod
+    src = inspect.getsource(run_mod.run)
+    assert "as_pending_block" in src
+    assert "followup_block=" in src

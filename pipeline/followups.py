@@ -171,3 +171,41 @@ def as_prompt_block(items: list[dict], today: str) -> str:
   → "11/30에 12/2까지 결론이 난다고 전해드렸죠. 어제 국회에서 ..."
   결론이 아직 안 났으면 안 났다고 쓰고, 다음 날짜를 다시 followups에 적는다.
   오늘 뉴스 가치가 전혀 없으면 억지로 싣지 않아도 된다. 그때는 그냥 건너뛴다."""
+
+
+def pending(items: list[dict], today: str) -> list[dict]:
+    """아직 날짜가 오지 않은 예약. 오늘 꺼낼 것(due)과는 겹치지 않는다."""
+    return [
+        it for it in items
+        if isinstance(it, dict) and not it.get("done")
+        and str(it.get("date") or "") > today
+    ]
+
+
+def as_pending_block(items: list[dict], today: str) -> str:
+    """아직 날짜가 안 온 예약을 모델에게 보여준다.
+
+    왜 보여주는가. 예고는 한 번으로 끝나야 하는데, "이틀 연속까지"라는 상한만
+    두면 하루 걸러 계속 실을 수 있다. 12/2 FOMC 예고, 12/7 또 예고, 12/8에 또
+    - 독자는 결론도 안 난 같은 이야기를 네 번 읽는다.
+
+    그런데 오늘 프롬프트에는 **그날 꺼낼 팔로업만** 들어간다. 즉 모델은
+    "12/10에 결론이 난다"는 자기 예약을 오늘 볼 수 없었다. 날짜를 모르면
+    "그 날짜까지 참아라"는 지시를 지킬 방법이 없다. 그래서 따로 끼운다.
+    """
+    if not items:
+        return ""
+    lines = []
+    for it in items:
+        d = _parse(str(it.get("date") or ""))
+        when = f"{d.month}/{d.day}" if d else it.get("date")
+        lines.append(f"- {when}: {it.get('note')}")
+    return f"""
+
+[이미 예약해둔 것 - 그날까지는 싣지 않는다]
+{chr(10).join(lines)}
+
+★ 위는 지난 브리핑에서 독자에게 "이 날 보자"고 **이미 예고한** 것이다.
+  오늘은 그 날이 아니다. 결과가 나오는 날에 자리를 준다.
+  확률이 올라갔다·사실상 확정이라는 식으로 숫자만 바꿔 다시 싣지 않는다.
+  단, 그 사건에 **예고 내용과 다른 새 사실**이 생겼다면 그건 새 뉴스다."""
