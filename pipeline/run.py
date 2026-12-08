@@ -142,34 +142,76 @@ def _adapt_indicators_block(ind_data: dict) -> dict:
     }
 
 
-# "현 기준금리 3.00%" / "현 기준금리 3.50~3.75%" 형태에서 현재 금리를 뽑는다.
+# "현 기준금리 3.00%" / "현재 3.25%" / "현 기준금리 3.50~3.75%" 에서 현재 금리를 뽑는다.
 # 범위로 적히면(미국 목표범위) 상단을 쓴다.
-_CUR_RATE_RE = re.compile(r"현\s*기준금리\s*([0-9]+(?:\.[0-9]+)?)\s*(?:~\s*([0-9]+(?:\.[0-9]+)?))?\s*%")
+#
+# "기준금리"를 필수로 요구했던 게 2026-11-26 사고를 못 막은 이유다. 그날
+# 모델이 쓴 문장은 "현 3.25% 유지 또는 추가 인상 논의 중"이었다. 뜻은 같은데
+# 글자가 달라서 지나갔다. 프롬프트는 그 표현을 요구한 적이 없었으니, 애초에
+# 안 걸릴 수도 있는 가드였다. 이제 숫자 필드가 본줄이고 이건 보조다.
+_CUR_RATE_RE = re.compile(
+    r"(?:현재|현)\s*(?:기준금리\s*)?([0-9]+(?:\.[0-9]+)?)\s*"
+    r"(?:~\s*([0-9]+(?:\.[0-9]+)?))?\s*%"
+)
 
 
-def _cross_check_rate(const_val, outlook_text: str, label: str):
-    """하드코딩 기준금리를 web_search 전망 텍스트와 교차검증.
+def _current_from_model(cur_val, outlook_text: str, label: str):
+    """모델이 적어준 오늘의 기준금리. 없으면 전망 문구에서라도 건져본다.
 
-    POLICY_RATES는 손으로 갱신하는 상수라 금통위 후 갱신을 잊으면 조용히 낡는다
-    (실제 사고: 8/27 인상 후 6편이 2.50%로 발행). 전망 텍스트는 매일 새로 받아오므로
-    둘이 어긋나면 전망 쪽을 믿고 보정한 뒤 경고를 남긴다.
+    원래는 전망 문구만 정규식으로 긁었다. 그게 **두 번째 사고를 못 막았다.**
+    가드는 "현 기준금리 N%"라는 한 가지 표현을 요구했는데, 2026-12-08 모델이
+    쓴 문장은 "현 3.25% 유지 또는 추가 인상 논의 중"이었다. 뜻은 같고 글자가
+    달라서 그냥 지나갔고, 상수 3.00%가 9편째 그대로 나갔다.
+
+    프롬프트가 요청하지도 않은 표현을 기다리는 가드였다는 게 문제다. 그래서
+    이제 숫자 필드(policy_outlook.korea_current)를 따로 받는다. 정규식은
+    그 필드가 비었을 때만 쓰는 보조 수단으로 남긴다.
     """
-    if not outlook_text or not isinstance(const_val, (int, float)):
+    if isinstance(cur_val, (int, float)) and not isinstance(cur_val, bool):
+        return float(cur_val), "모델 숫자"
+    if isinstance(cur_val, str):
+        m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*%?\s*", cur_val)
+        if m:
+            return float(m.group(1)), "모델 숫자(문자열)"
+    if outlook_text:
+        m = _CUR_RATE_RE.search(outlook_text)
+        if m:
+            return float(m.group(2) or m.group(1)), "전망 문구"
+    return None, ""
+
+
+def _cross_check_rate(const_val, cur_val, outlook_text: str, label: str):
+    """하드코딩 기준금리를 모델이 조사한 오늘 값과 교차검증.
+
+    POLICY_RATES는 손으로 갱신하는 상수라 금통위 후 갱신을 잊으면 조용히 낡는다.
+    실제로 두 번 났다 - 8/27 인상 후 6편, 11/26 인상 후 9편. 모델 값은 매일 새로
+    받아오므로 둘이 어긋나면 그쪽을 믿고 보정한 뒤 **크게** 알린다.
+
+    로그만 남기던 게 두 번째 사고의 절반이다. logger.error는 Actions 로그
+    수천 줄 안에 묻혀서 아무도 안 본다. 이제 ::error 주석으로 요약 화면에 띄운다.
+    """
+    if not isinstance(const_val, (int, float)):
         return const_val
-    m = _CUR_RATE_RE.search(outlook_text)
-    if not m:
+    found, src = _current_from_model(cur_val, outlook_text, label)
+    if found is None:
+        logger.warning(
+            "[rate] %s 오늘 기준금리를 모델이 안 적어줬다 - 상수 %.2f%%를 그대로 쓴다. "
+            "상수가 낡았어도 알 수 없는 상태다.", label, const_val,
+        )
         return const_val
-    found = float(m.group(2) or m.group(1))
     if not (0.0 <= found <= 10.0):          # 파싱 오류·환각 방어
-        logger.warning("[rate] %s 전망에서 비정상 금리 %.2f%% 파싱 - 상수 유지", label, found)
+        logger.warning("[rate] %s에서 비정상 금리 %.2f%% - 상수 유지", label, found)
         return const_val
     if abs(found - const_val) < 0.005:
         return const_val
-    logger.error(
-        "[rate] ★ %s 기준금리 불일치: 상수 %.2f%% vs 전망 %.2f%% - 전망값으로 보정합니다. "
-        "fetch_indicators.py의 POLICY_RATES를 %.2f로 갱신하세요.",
-        label, const_val, found, found,
+    msg = (
+        f"{label} 기준금리 불일치: 지표 바 상수 {const_val:.2f}% vs "
+        f"오늘 조사값 {found:.2f}% ({src}) - 조사값으로 보정해 발행합니다. "
+        f"fetch_indicators.py의 POLICY_RATES를 {found:.2f}로 갱신하세요"
     )
+    logger.error("[rate] ★ %s", msg)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::error title=기준금리 상수가 낡았습니다::{msg}", flush=True)
     return found
 
 
@@ -178,15 +220,18 @@ def _adapt_base_rates(ind_data: dict, outlook: dict) -> dict:
     pr = ind_data.get("policy_rates", {})
     kr_val = pr.get("korea", {}).get("value")
     us_val = pr.get("us", {}).get("value")
-    kr_val = _cross_check_rate(kr_val, (outlook or {}).get("korea", ""), "한국")
-    us_val = _cross_check_rate(us_val, (outlook or {}).get("us", ""), "미국")
+    outlook = outlook or {}
+    kr_val = _cross_check_rate(
+        kr_val, outlook.get("korea_current"), outlook.get("korea", ""), "한국")
+    us_val = _cross_check_rate(
+        us_val, outlook.get("us_current"), outlook.get("us", ""), "미국")
     spread_text = ""
     if isinstance(kr_val, (int, float)) and isinstance(us_val, (int, float)):
         diff = kr_val - us_val
         sign = "+" if diff > 0 else ""
         spread_text = f"{sign}{diff:.2f}%p"
-    kr_outlook = (outlook or {}).get("korea") or pr.get("korea", {}).get("outlook", "")
-    us_outlook = (outlook or {}).get("us") or pr.get("us", {}).get("outlook", "")
+    kr_outlook = outlook.get("korea") or pr.get("korea", {}).get("outlook", "")
+    us_outlook = outlook.get("us") or pr.get("us", {}).get("outlook", "")
     return {
         "kr": f"{kr_val:.2f}%" if isinstance(kr_val, (int, float)) else "—",
         "us": f"{us_val:.2f}%" if isinstance(us_val, (int, float)) else "—",
@@ -1113,6 +1158,111 @@ def _exempt_by_followup(title_terms: set, due_items: list[dict] | None) -> bool:
     return False
 
 
+# ── 한 카드가 같은 것을 두 방향으로 말하는지 ──────────────────────
+#
+# 2026-12-08 뉴스1이 1문단에서 "비농업 고용이 줄면서 **달러 약세**가 왔고"라
+# 하고, 2문단에서 "글로벌 **달러 강세** 흐름 속에서 원화만 나홀로 강세"라고
+# 했다. 같은 날 달러가 약세이면서 강세일 수는 없다. 느낌표·권유 투·종결어미
+# 린트는 모두 통과했는데 **뜻이 어긋난 것은 아무도 안 봤다.** 대표님이
+# "수강생이 물어볼 수 있어요"라고 했다. 그 말이 맞다. 초보 독자는 둘 중
+# 어느 쪽을 믿어야 할지 모른다.
+#
+# 이건 교열로 고쳐진다. 한 장을 버려야 하는 _lint_card_overlap과 달리
+# 어긋난 구절 하나를 지우거나 시점을 밝히면 되므로 _writing_lints_for에 넣는다.
+#
+# 좁게 시작한다. 방향이 분명하고 하루 안에 뒤집힐 수 없는 것만 본다. 넓히면
+# 매일 오탐이 떠서 교열이 엉뚱한 자리를 손대고, 그게 품질을 더 떨군다.
+_CONTRA_PAIRS = [
+    ("달러", "강세", "약세"),
+    ("원화", "강세", "약세"),
+    ("엔화", "강세", "약세"),
+    ("위안", "강세", "약세"),
+]
+
+# 주어 뒤 이 거리 안에 방향 낱말이 와야 그 주어의 방향으로 본다.
+# "달러 약세"(0) · "달러가 약세로"(2) · "달러는 강세를"(2) 를 담고,
+# "달러를 원화로 바꾸는 물량" 처럼 방향과 무관한 문장은 안 집는다.
+_CONTRA_SPAN = 12
+
+# 둘 다 말해도 맞는 경우. 흐름이 바뀐 이야기거나 시점이 다른 이야기다.
+# 이게 없으면 "강세가 꺾이며 약세로 돌아섰다" 같은 정상 문장이 매일 걸린다.
+#
+# **면제 표지는 뜻이 분명한 것만 둔다.** 거짓 경고는 사람이 읽고 넘기면 되지만
+# 거짓 면제는 진짜 모순을 조용히 통과시킨다. 그래서 "~지만"처럼 아무 데나
+# 붙는 연결어미는 넣지 않았다. 그걸 넣으면 12/8 같은 카드도 새어나간다.
+_CONTRA_TURN = (
+    "돌아서", "돌아섰", "전환", "반전", "꺾", "되돌", "바뀌", "뒤집",
+    "었다가", "았다가",
+    "어제", "지난", "그동안", "그간", "최근까지", "올해 초", "직전까지",
+    "까지는", "이번 주 들어", "오늘은",
+)
+
+# 표지를 찾는 구간은 두 방향 낱말 사이보다 조금 넓다. 시점 표지는 앞에 붙고
+# ("어제까지 달러 강세였는데"), 전환 표지는 뒤에 붙는다
+# ("달러 약세로 전환됐습니다"). 사이만 보면 둘 다 놓친다.
+_CONTRA_TURN_BEFORE = 20
+_CONTRA_TURN_AFTER = 15
+
+
+def _directions_in(text: str, subject: str, up: str, down: str) -> dict[str, int]:
+    """본문에서 그 주어가 어느 방향으로 쓰였는지, 처음 나온 자리와 함께.
+
+    주어 구간은 **다음 주어가 나오면 거기서 끊는다.** 안 끊으면 원인 사슬을
+    설명하는 자리가 매일 걸린다 - "달러 강세 → 원화 약세"에서 뒤쪽 약세는
+    달러 것이 아니라 원화 것인데, 거리로만 보면 달러의 방향으로 집힌다.
+    지난 27편으로 재보니 오탐 3건이 전부 이 모양이었다 (11/9·11/16·11/30
+    뉴스의 "직장인이 알아야 하는 이유" 설명 문단).
+    """
+    others = [p[0] for p in _CONTRA_PAIRS if p[0] != subject] + ["→"]
+    found = {}
+    start = 0
+    while True:
+        i = text.find(subject, start)
+        if i < 0:
+            return found
+        start = i + len(subject)
+        window = text[start:start + _CONTRA_SPAN]
+        cut = len(window)
+        for o in others:
+            k = window.find(o)
+            if k >= 0:
+                cut = min(cut, k)
+        window = window[:cut]
+        for d in (up, down):
+            j = window.find(d)
+            if j >= 0 and d not in found:
+                found[d] = start + j
+    return found
+
+
+def _lint_contradiction(report_data: dict) -> list[str]:
+    """한 카드 안에서 같은 것을 두 방향으로 말하면 알린다."""
+    out = []
+    cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
+    for n, card in enumerate(cards, 1):
+        text = " ".join(_card_sentences(card))
+        if not text:
+            continue
+        for subject, up, down in _CONTRA_PAIRS:
+            found = _directions_in(text, subject, up, down)
+            if len(found) < 2:
+                continue
+            a, b = sorted(found.items(), key=lambda kv: kv[1])
+            around = text[
+                max(0, a[1] - _CONTRA_TURN_BEFORE):
+                b[1] + len(b[0]) + _CONTRA_TURN_AFTER
+            ]
+            if any(w in around for w in _CONTRA_TURN):
+                continue  # 흐름이 바뀐 이야기다 - 모순이 아니다
+            out.append(
+                f"뉴스{n} - {subject} {a[0]}와 {subject} {b[0]}를 함께 말한다. "
+                f"같은 날 둘 다일 수는 없다. 틀린 쪽을 지우거나, 시점이 다르면 "
+                f'언제인지 밝힌다: "...{text[max(0, a[1] - 18):b[1] + len(b[0]) + 4]}..."'
+            )
+            break  # 한 카드에 한 번만 알린다
+    return out
+
+
 def _lint_early_rerun(report_data: dict, pending_items: list[dict]) -> list[str]:
     """결론 날짜가 아직 오지 않은 사건을 그 전에 또 실었는지 본다.
 
@@ -1407,6 +1557,9 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
             + _lint_choppy_tails(report_data)
         ),
         "멋 부린 말": _lint_fancy_words(report_data) + _lint_newspaper_idioms(report_data),
+        # 앞뒤가 안 맞는 것은 교열로 고쳐진다 - 구절 하나를 지우거나 시점을
+        # 밝히면 되고, 새 뉴스를 찾아올 필요가 없다.
+        "앞뒤가 안 맞음": _lint_contradiction(report_data),
         "맺음 점검": (
             _lint_flat_closing(report_data)
             + _lint_closing_tic(report_data)
