@@ -1705,7 +1705,9 @@ def run(
     # 팔로업은 "있으면 좋은 것"이다. 여기서 터져서 브리핑이 안 나가면 안 된다.
     fu_items, fu_due = [], []
     try:
-        fu_items = fu.load()
+        # 파일에 이미 쌓인 중복을 먼저 치운다. merge가 막아주지만, 막기 전에
+        # 들어온 것이 남아 있다. 2026-12-09 아침에 12/10 FOMC 예약이 세 개였다.
+        fu_items = fu.dedupe(fu.load())
         fu_due = fu.due(fu_items, date_str)
         if fu_due:
             logger.info("팔로업 %d건을 오늘 프롬프트에 넣는다:", len(fu_due))

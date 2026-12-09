@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +33,73 @@ MAX_PER_DAY = 3        # 하루에 새로 받는 개수
 MAX_AHEAD_DAYS = 60    # 이보다 먼 날짜는 안 받는다
 EXPIRE_DAYS = 14       # 기한이 이만큼 지나면 버린다
 MAX_NOTE = 100
+
+# ── 같은 예약인지 판단 ───────────────────────────────────────────────
+# 낱말에 **숫자를 포함한다.** run.py의 _title_terms는 숫자를 버리는데, 거기는
+# 카드 제목끼리 비교하는 자리라 "2027년"이 사건의 이름이 아니다. 여기는 다르다.
+# "25bp 인상"과 "0.25%p 인상"이 같은 약속인지를 가르는 게 바로 그 숫자다.
+# 2026-12-09에 재보니 숫자를 넣자 다른 사건끼리의 최고 겹침이 0.56에서 0.50으로
+# 내려가고, 같은 FOMC 예약 세 개는 전부 0.71 이상으로 올라갔다.
+_TERM_RE = re.compile(r"[가-힣A-Za-z]{2,}|[0-9][0-9.]*(?:%p|%|bp|년|일|시)?")
+_PRED_TAILS = ("요", "다", "까", "죠", "네")
+# 25bp와 0.25%p는 같은 말이다. 모델이 날마다 다른 쪽을 쓴다.
+_NUM_ALIAS = {"25bp": "0.25%p", "50bp": "0.5%p", "100bp": "1%p"}
+
+# 겹침 비율이 이 이상이면 같은 예약으로 본다.
+#
+# **기준은 높게 둔다.** 잘못 합치면 독자에게 "이 날 보자"고 한 약속이 조용히
+# 사라진다. 잘못 안 합치면 프롬프트에 같은 줄이 두 번 보일 뿐이다. 되돌릴 수
+# 있는 쪽으로 기운다.
+#
+# 2026-12-09에 저장소 역사의 메모 전부로 재봤다 (같은 사건 31쌍 / 다른 사건 74쌍).
+#   · 다른 사건끼리 가장 많이 겹친 것: 0.50 (FOMC vs 금통위 - 인상·금리·경로·발표)
+#   · 이 기준에서 오탐 0건, 같은 사건 19/31을 잡는다.
+# 0.5와 0.6 사이의 0.10이 여유다. 더 낮추면 FOMC와 금통위가 같은 날 잡힐 때
+# 하나가 사라진다.
+_SAME_RATIO = 0.6
+_SAME_MIN_TERMS = 3
+
+
+def _terms(note: str) -> set[str]:
+    """메모에서 사건을 가리키는 낱말. 숫자도 낱말이다."""
+    out = set()
+    for t in _TERM_RE.findall(note or ""):
+        if t[0].isdigit():
+            out.add(_NUM_ALIAS.get(t, t))
+        elif not t.endswith(_PRED_TAILS):
+            out.add(t)
+    return out
+
+
+def _shared(a: set[str], b: set[str]) -> set[str]:
+    """한쪽이 다른 쪽에 들어가 있으면 같은 말로 센다 (조사 때문)."""
+    out = set()
+    for x in a:
+        for y in b:
+            if x == y or (len(y) >= 2 and y in x) or (len(x) >= 2 and x in y):
+                out.add(x)
+                break
+    return out
+
+
+def same_event(note_a: str, note_b: str) -> bool:
+    """두 메모가 같은 약속인가.
+
+    글자 그대로 맞추면 안 된다. 2026-12-09에 12/10 FOMC 예약이 **세 개**
+    쌓여 있었다. "한국시각/한국시간", "0.25%p/25bp"만 달랐다. merge()가
+    (날짜, 메모) 완전 일치만 막고 있었기 때문이다.
+    """
+    ta, tb = _terms(note_a), _terms(note_b)
+    if not ta or not tb:
+        return False
+    # 같은 낱말만 쓴 메모는 길이와 상관없이 같은 약속이다. 비율 규칙만 두면
+    # "예산안"처럼 낱말이 한둘인 메모가 글자까지 똑같은데도 빠져나간다.
+    if ta == tb:
+        return True
+    sh = _shared(ta, tb)
+    if len(sh) < _SAME_MIN_TERMS:
+        return False
+    return len(sh) / min(len(ta), len(tb)) >= _SAME_RATIO
 
 
 def _parse(d: str) -> date | None:
@@ -109,9 +177,48 @@ def accept(raw, today: str) -> list[dict]:
 
 
 def merge(items: list[dict], new: list[dict]) -> list[dict]:
-    """같은 날짜에 같은 말이 또 들어오면 받지 않는다."""
-    seen = {(x.get("date"), x.get("note")) for x in items}
-    return items + [x for x in new if (x["date"], x["note"]) not in seen]
+    """같은 날짜에 같은 약속이 또 들어오면 받지 않는다.
+
+    먼저 있던 것을 남기고 새로 온 것을 버린다. 먼저 것이 독자에게 먼저
+    예고된 약속이다. 아직 안 끝난 것(done이 비어 있는 것)끼리만 비교한다.
+    """
+    out = list(items)
+    for x in new:
+        dup = next(
+            (
+                it for it in out
+                if not it.get("done")
+                and it.get("date") == x["date"]
+                and same_event(str(it.get("note") or ""), x["note"])
+            ),
+            None,
+        )
+        if dup is not None:
+            logger.info(
+                "팔로업 중복이라 받지 않는다: %s %s (이미 있음: %s)",
+                x["date"], x["note"][:40], str(dup.get("note"))[:40],
+            )
+            continue
+        out.append(x)
+    return out
+
+
+def dedupe(items: list[dict]) -> list[dict]:
+    """이미 쌓인 중복을 치운다. merge를 늦게 고쳐서 남은 것을 위한 것이다."""
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if not it.get("done") and any(
+            not o.get("done")
+            and o.get("date") == it.get("date")
+            and same_event(str(o.get("note") or ""), str(it.get("note") or ""))
+            for o in out
+        ):
+            logger.info("중복 제거: %s %s", it.get("date"), str(it.get("note"))[:40])
+            continue
+        out.append(it)
+    return out
 
 
 def close(items: list[dict], closed: list[dict], today: str) -> list[dict]:

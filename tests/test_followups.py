@@ -145,3 +145,104 @@ def test_예약_블록이_프롬프트에_들어간다():
     src = inspect.getsource(run_mod.run)
     assert "as_pending_block" in src
     assert "followup_block=" in src
+
+
+# ── 같은 약속이 또 들어오는 것 ──────────────────────────────────────
+# 2026-12-09 아침에 state/followups.json에 12/10 FOMC 예약이 **세 개**,
+# 12/23 금통위가 **두 개** 있었다. merge()가 (날짜, 메모) 완전 일치만
+# 막고 있었고, 셋은 "한국시각/한국시간", "0.25%p/25bp"만 달랐다.
+# 아래 메모는 전부 그 파일에서 그대로 가져온 것이다.
+FOMC_A = ("12/9 FOMC 결과 및 점도표 공개(한국시각 12/10 새벽 4시). "
+          "0.25%p 인상 단행 여부, 내년 금리 경로 점도표 변화 확인")
+FOMC_B = ("12/9 FOMC 결과 및 점도표 공개(한국시간 12/10 새벽 4시). "
+          "25bp 인상 단행 여부, 내년 금리 경로 점도표 변화 확인")
+FOMC_C = ("12/9 FOMC 결과 및 점도표 공개(한국시각 새벽 4시). "
+          "25bp 인상 단행 여부, 내년 금리 경로 확인")
+MPC_A = "한국 금통위 결정 - 3.25% 추가 인상 여부, 최종금리 경로 발표"
+MPC_B = "한국 금통위 결정. 3.25% 추가 인상 여부, 최종금리 경로 발표"
+RAIL = "철도 총파업 실제 돌입 여부 확인. 오전 9시 기준 운행 차질 규모"
+
+
+def _open(date_s, note):
+    return {"date": date_s, "note": note, "created": "2026-12-08", "done": None}
+
+
+def test_글자가_달라도_같은_예약이면_안_받는다():
+    items = [_open("2026-12-10", FOMC_A)]
+    got = fu.merge(items, [_open("2026-12-10", FOMC_B), _open("2026-12-10", FOMC_C)])
+    assert [x["note"] for x in got] == [FOMC_A], "세 개가 다 남았다"
+
+
+def test_마침표_하나_차이도_같은_예약이다():
+    assert fu.same_event(MPC_A, MPC_B)
+
+
+def test_먼저_있던_것을_남긴다():
+    # 먼저 적힌 쪽이 독자에게 먼저 예고된 약속이다.
+    got = fu.merge([_open("2026-12-10", FOMC_A)], [_open("2026-12-10", FOMC_B)])
+    assert got[0]["note"] == FOMC_A
+
+
+def test_같은_날_다른_사건은_둘_다_남는다():
+    # 12/10에는 FOMC와 철도 파업이 같이 걸려 있었다. 합치면 하나가 사라진다.
+    got = fu.merge([_open("2026-12-10", FOMC_A)], [_open("2026-12-10", RAIL)])
+    assert len(got) == 2
+    assert not fu.same_event(FOMC_A, RAIL)
+
+
+def test_FOMC와_금통위는_같은_날이어도_다른_약속이다():
+    """저장소 역사에서 다른 사건끼리 가장 많이 겹친 짝이다 (비율 0.50).
+
+    둘 다 '인상·금리·경로·발표'를 말한다. 기준을 여기까지 낮추면
+    같은 날 둘이 걸릴 때 하나가 조용히 사라진다.
+    """
+    assert not fu.same_event(FOMC_A, MPC_A)
+    got = fu.merge([_open("2026-12-23", MPC_A)], [_open("2026-12-23", FOMC_A)])
+    assert len(got) == 2
+
+
+def test_기준이_관찰된_오탐보다_높다():
+    """0.50(FOMC vs 금통위)과 0.6 사이의 여유가 이 규칙의 안전 마진이다."""
+    sh = fu._shared(fu._terms(FOMC_A), fu._terms(MPC_A))
+    worst = len(sh) / min(len(fu._terms(FOMC_A)), len(fu._terms(MPC_A)))
+    assert worst < fu._SAME_RATIO, f"다른 사건이 기준 위다 ({worst:.2f})"
+    assert fu._SAME_RATIO - worst >= 0.05, "여유가 너무 얇다"
+
+
+def test_25bp와_025퍼센트p는_같은_말이다():
+    assert fu._terms("25bp 인상") & fu._terms("0.25%p 인상") >= {"0.25%p"}
+
+
+def test_끝난_예약은_새_약속을_막지_않는다():
+    # 12/10에 FOMC를 다뤘고(done), 나중에 또 12/10짜리가 들어올 일은
+    # 없지만, 닫힌 것이 비교에 끼면 영영 못 받는 날짜가 생긴다.
+    done = {"date": "2026-12-10", "note": FOMC_A, "created": "2026-12-08",
+            "done": "2026-12-10"}
+    got = fu.merge([done], [_open("2026-12-10", FOMC_B)])
+    assert len(got) == 2
+
+
+def test_쌓인_중복을_치운다():
+    items = [_open("2026-12-10", FOMC_A), _open("2026-12-10", FOMC_B),
+             _open("2026-12-10", FOMC_C), _open("2026-12-10", RAIL),
+             _open("2026-12-23", MPC_A), _open("2026-12-23", MPC_B)]
+    got = fu.dedupe(items)
+    assert [x["note"] for x in got] == [FOMC_A, RAIL, MPC_A]
+
+
+def test_치울_게_없으면_그대로다():
+    items = [_open("2026-12-10", FOMC_A), _open("2026-12-10", RAIL)]
+    assert fu.dedupe(items) == items
+
+
+def test_run이_꺼내기_전에_치운다():
+    import inspect
+    from pipeline import run as run_mod
+    src = inspect.getsource(run_mod.run)
+    assert "fu.dedupe(fu.load())" in src, "쌓여 있던 중복이 그대로 꺼내진다"
+
+
+def test_글자가_똑같으면_길이와_상관없이_중복이다():
+    # 낱말이 하나뿐인 메모는 비율 규칙만으로는 안 걸린다.
+    assert fu.same_event("예산안", "예산안")
+    assert fu.same_event("금통위 결정", "금통위 결정")
