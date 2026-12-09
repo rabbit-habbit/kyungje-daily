@@ -129,3 +129,30 @@ def test_오늘_지면의_금리차가_맞는다():
     """한국 3.25% · 미국 4.00% → -0.75%p. 살아 있는 지면에 찍힌 값이다."""
     out = _adapt_base_rates({"policy_rates": fi.POLICY_RATES}, {})
     assert (out["kr"], out["us"], out["spread"]) == ("3.25%", "4.00%", "-0.75%p")
+
+
+def test_보정하면_금리차도_따라간다():
+    """상수가 낡아 보정한 날, 금리차가 옛 상수로 계산되면 지면이 또 어긋난다.
+
+    2026-12-10 새벽에 연준이 올리면 POLICY_RATES["us"]=4.00이 낡는다.
+    가드가 지표 바를 4.25%로 고쳐도 금리차가 -0.75%p 그대로면, 12/8에
+    대표님이 찾은 것과 **똑같은 모양의 사고**다 - 같은 줄의 두 숫자가
+    서로 안 맞는다.
+    """
+    out = _adapt_base_rates(
+        {"policy_rates": {"korea": {"value": 3.25}, "us": {"value": 4.00}}},
+        {"korea_current": 3.25, "us_current": 4.25,
+         "us": "12/10 FOMC 25bp 인상, 현 4.25%"},
+    )
+    assert out["us"] == "4.25%", "보정된 값이 지표 바에 안 들어갔다"
+    assert out["spread"] == "-1.00%p", f"금리차가 옛 상수로 계산됐다: {out['spread']}"
+
+
+def test_한국이_보정돼도_금리차가_따라간다():
+    # 12/23 금통위에서 또 올리면 이번엔 한국 쪽이 낡는다.
+    out = _adapt_base_rates(
+        {"policy_rates": {"korea": {"value": 3.25}, "us": {"value": 4.00}}},
+        {"korea_current": 3.50, "us_current": 4.00},
+    )
+    assert out["kr"] == "3.50%"
+    assert out["spread"] == "-0.50%p", f"금리차가 옛 상수로 계산됐다: {out['spread']}"
