@@ -42,7 +42,7 @@ TROY_OZ_TO_GRAM = 31.1034768
 #   (4.00%)이 나가서 지면끼리 어긋났다.
 POLICY_RATES = {
     "korea": {"name": "🇰🇷 한국 기준금리", "value": 3.25, "outlook": "동결 전망"},
-    "us": {"name": "🇺🇸 미국 기준금리", "value": 4.00, "outlook": "인하 가능성"},
+    "us": {"name": "🇺🇸 미국 기준금리", "value": 4.25, "outlook": "추가 인상 전망"},
 }
 
 

@@ -119,16 +119,17 @@ def test_프롬프트가_숫자로_달라고_말한다():
 
 
 def test_미국은_목표범위_상단을_쓴다():
-    """2026-12-08 대표님이 정했다. 한미 금리차를 언론과 같은 기준으로 내려고."""
-    assert fi.POLICY_RATES["us"]["value"] == 4.00
+    """2026-12-08 대표님이 정했다. 한미 금리차를 언론과 같은 기준으로 내려고.
+    12/9 FOMC 25bp 인상으로 목표범위가 4.00~4.25%가 됐고, 상단은 4.25%다."""
+    assert fi.POLICY_RATES["us"]["value"] == 4.25
     from pipeline import summarize as sm
     assert "상단" in sm.SYSTEM_PROMPT
 
 
 def test_오늘_지면의_금리차가_맞는다():
-    """한국 3.25% · 미국 4.00% → -0.75%p. 살아 있는 지면에 찍힌 값이다."""
+    """한국 3.25% · 미국 4.25% → -1.00%p. 살아 있는 지면에 찍힌 값이다."""
     out = _adapt_base_rates({"policy_rates": fi.POLICY_RATES}, {})
-    assert (out["kr"], out["us"], out["spread"]) == ("3.25%", "4.00%", "-0.75%p")
+    assert (out["kr"], out["us"], out["spread"]) == ("3.25%", "4.25%", "-1.00%p")
 
 
 def test_보정하면_금리차도_따라간다():
