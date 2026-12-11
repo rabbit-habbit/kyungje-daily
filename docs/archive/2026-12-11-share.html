@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>오늘의 경제 뉴스 — 2026년 12월 11일 금요일</title>
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FFFDF5;
+    --text: #2D2A26;
+    --text-sub: #6B6560;
+    --accent: #E8820C;
+    --accent-light: #FFF4E6;
+    --blue: #3B82F6;
+    --blue-light: #EFF6FF;
+    --green: #16A34A;
+    --green-light: #F0FDF4;
+    --border: #F0E8D8;
+    --card: #FFFFFF;
+    --tag-bg: #FFF8ED;
+    --rabbit-orange: #FF6B35;
+    --rabbit-bg: #FFF8F5;
+    --yellow-warm: #FFC107;
+    --header-text: #2D2A26;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Pretendard Variable', 'Pretendard', -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 좁은 화면에서 본문 폭을 확보하려고 좌우 여백을 20px -> 14px로 줄였다
+     (2026-09-21 구독자 건의: 여백 줄이고 폭 넓히기). 데스크톱은 max-width가
+     잡고 있어 체감 차이가 거의 없다. */
+  .container { max-width: 680px; margin: 0 auto; padding: 0 14px; }
+
+  /* Header */
+  header {
+    background: linear-gradient(135deg, #FFF3D0 0%, #FFE8A3 50%, #FFD97A 100%);
+    color: var(--header-text);
+    padding: 40px 0 32px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  header::before {
+    content: '🐰';
+    position: absolute;
+    bottom: 32px;
+    right: 60px;
+    font-size: 64px;
+    opacity: 0.25;
+  }
+
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 4px;
+    background: linear-gradient(90deg, var(--yellow-warm), var(--rabbit-orange), var(--accent));
+  }
+
+  .header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+  }
+
+  .brand {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 3px;
+    color: rgba(60,45,15,0.7);
+    font-weight: 600;
+  }
+
+  .date-badge {
+    background: rgba(255,255,255,0.55);
+    border: 1px solid rgba(60,45,15,0.15);
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    color: rgba(60,45,15,0.8);
+    font-weight: 500;
+  }
+
+  .header__title, .header-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.35;
+    margin-bottom: 8px;
+    letter-spacing: -0.5px;
+    color: var(--header-text);
+  }
+
+  .header-subtitle {
+    font-size: 13px;
+    color: rgba(60,45,15,0.65);
+    font-weight: 400;
+  }
+
+  /* Market Pulse */
+  .market-pulse {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin: -20px 20px 24px;
+    position: relative;
+    z-index: 2;
+    padding: 20px 20px 16px;
+  }
+
+  .pulse-section { margin-bottom: 14px; }
+  .pulse-section:last-child { margin-bottom: 0; }
+
+  .pulse-section-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-sub);
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* 퍼블 아티클은 에디터가 <head>의 <style>을 버려서 @media가 적용되지 않는다.
+     따라서 모바일 대응을 미디어 쿼리에 의존하지 말고 기본값이 좁은 폭에서도
+     깨지지 않도록 한다. auto-fit은 컨테이너 폭에 따라 열 수가 자동으로 줄어든다
+     (360px에서 2열, 데스크톱에서 4열). 2026-09-21 구독자 제보로 수정. */
+  .pulse-row { display: grid; gap: 8px; }
+  .pulse-row-domestic { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pulse-row-global { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+
+  .pulse-item { text-align: center; }
+
+  .pulse-label {
+    font-size: 11px;
+    color: var(--text-sub);
+    margin-bottom: 4px;
+    font-weight: 400;
+  }
+
+  .pulse-value {
+    font-family: 'DM Sans', 'Pretendard Variable', sans-serif;
+    font-size: 15px;
+    white-space: nowrap;   /* 숫자가 "1,382.5 / 8" 처럼 중간에서 끊기지 않게 */
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .pulse-change {
+    font-size: 11px;
+    font-weight: 500;
+    margin-top: 2px;
+  }
+
+  .up { color: #E55C20; }
+  .down { color: #3B82F6; }
+
+  /* Section */
+  .section { margin-bottom: 28px; }
+  .section-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--text-sub);
+    font-weight: 500;
+    margin-bottom: 16px;
+    padding-left: 2px;
+  }
+
+  /* News Card */
+  .news-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+    transition: box-shadow 0.2s;
+  }
+  .news-card:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+
+  .news-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    background: var(--accent);
+    color: white;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+
+  .news-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.5;
+    margin-bottom: 12px;
+    letter-spacing: -0.3px;
+  }
+
+  .news-body {
+    font-size: 14px;
+    color: var(--text-sub);
+    line-height: 1.8;
+    margin-bottom: 16px;
+  }
+  .news-body p { margin-bottom: 10px; }
+
+  .data-box {
+    background: var(--tag-bg);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 12px 0;
+  }
+  .data-box-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-sub);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+  .data-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(0,0,0,0.04);
+  }
+  .data-row:last-child { border-bottom: none; }
+  .data-label { color: var(--text-sub); }
+  .data-value { font-weight: 700; }
+
+  /* Tags (full 모드만 사용) */
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-weight: 500;
+    margin-right: 6px;
+    margin-bottom: 4px;
+  }
+  .tag-red { background: var(--accent-light); color: var(--accent); }
+  .tag-blue { background: var(--blue-light); color: var(--blue); }
+  .tag-green { background: var(--green-light); color: var(--green); }
+
+  /* Why Box (share 모드 - 직장인이 알아야 하는 이유) */
+  .why-box {
+    background: #FFF9E6;
+    border-left: 3px solid #FFD43B;
+    border-radius: 0 8px 8px 0;
+    padding: 14px 16px;
+    margin: 14px 0 12px;
+  }
+  .why-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #D4940C;
+    margin-bottom: 6px;
+  }
+  .why-text {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  /* Source Link */
+  .source-link {
+    font-size: 12px;
+    color: var(--text-sub);
+    margin-top: 8px;
+  }
+  .source-link a {
+    color: var(--blue);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .source-link a:hover { text-decoration: underline; }
+
+
+  /* 상품 블록 - 사다리 (share 모드, 기초 다지기 뒤) */
+  .ladder {
+    border-top: 1px solid #E5DECF;
+    border-bottom: 1px solid #E5DECF;
+    padding: 6px 0;
+    margin: 18px 0;
+  }
+  .ladder-row {
+    display: flex;
+    gap: 13px;
+    align-items: center;
+    text-decoration: none;
+    color: inherit;
+    padding: 13px 2px;
+    border-bottom: 1px dashed #EAE2D2;
+  }
+  .ladder-row:last-child { border-bottom: 0; }
+  .ladder-thumb {
+    width: 92px; height: 92px; flex: 0 0 92px;
+    border-radius: 8px; overflow: hidden; background: #EFE9DC;
+  }
+  .ladder-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* 책 표지는 세로로 길다. 정사각 칸에 넣으면 위아래가 잘려
+     베스트셀러 딱지까지 날아간다. 표지 비율대로 칸을 준다. */
+  .ladder-thumb.is-book { width: 70px; flex: 0 0 70px; height: 94px; }
+  .ladder-text { min-width: 0; }
+  .ladder-title { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; }
+  .ladder-desc { font-size: 12.5px; color: var(--text-sub); line-height: 1.65; }
+  .ladder-cta { font-size: 12.5px; color: var(--blue); font-weight: 600; margin-top: 5px; display: inline-block; }
+  .coupon-line {
+    display: inline-block; margin-top: 6px; padding: 3px 9px;
+    background: #FFF1B8; border-radius: 20px;
+    font-size: 11.5px; font-weight: 600; color: #7A5E00;
+  }
+  .coupon-box {
+    margin-top: 10px; padding: 10px 12px;
+    background: #FFF9E0; border: 1px dashed #E8C84A; border-radius: 9px;
+  }
+  .coupon-head { font-size: 12px; font-weight: 700; color: #7A5E00; }
+  .coupon-code {
+    display: inline-block; margin-left: 6px; padding: 2px 9px;
+    background: #fff; border: 1px solid #E8C84A; border-radius: 5px;
+    font-size: 12.5px; font-weight: 700; color: #2D2A26;
+  }
+  .coupon-note { font-size: 11px; color: #8A7A4A; margin-top: 5px; }
+
+  /* 상품 블록 - 기사에 이어 붙는 트리거 */
+  .trigbox {
+    margin: -12px 0 12px;
+    padding: 14px 16px;
+    background: #FBF7EE;
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 12px 12px;
+  }
+  .trigbox-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 11px; }
+  .trigbox-thumb {
+    width: 60px; height: 60px; flex: 0 0 60px;
+    border-radius: 8px; overflow: hidden; background: #EFE9DC;
+  }
+  .trigbox-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .trigbox-name { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+  .trigbox-intro { font-size: 12px; color: var(--text-sub); line-height: 1.6; }
+  .trigbox-text { font-size: 12.5px; line-height: 1.75; white-space: pre-line; }
+  .trigbox-facts {
+    margin-top: 10px; padding-top: 9px; border-top: 1px dashed #E5DCC8;
+    font-size: 11.5px; color: var(--text-sub); line-height: 1.7;
+  }
+  .trigbox-cta {
+    display: inline-block; margin-top: 11px;
+    font-size: 12.5px; font-weight: 700; color: var(--blue); text-decoration: none;
+  }
+  .news-card.trigjoin {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  /* Insight Box (share 모드 - 오늘의 한줄 인사이트) */
+  .insight-box {
+    background: linear-gradient(135deg, #FFF8ED 0%, #FFF3D8 100%);
+    border: 1px solid #F0E0C0;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  .insight-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .insight-icon { font-size: 20px; }
+  .insight-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .insight-body {
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--text);
+  }
+
+  /* Explainer Box (전 모드 - 경제 기초 다지기 / 친절한 경제) */
+  .explainer {
+    background: var(--blue-light);
+    border: 1px solid rgba(37,99,235,0.15);
+    border-radius: 12px;
+    /* 좁은 화면에서는 좌우 여백을 줄여 표에 폭을 내준다 (390px에서 약 17px). */
+    padding: clamp(15px, 4.5vw, 24px);
+    margin-bottom: 16px;
+  }
+  .explainer-badge {
+    display: inline-block;
+    background: var(--blue);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+  .explainer-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    letter-spacing: -0.3px;
+  }
+  .explainer-body {
+    font-size: 14px;
+    color: var(--text-sub);
+    line-height: 1.8;
+  }
+
+  /* 개념 정리 안에 들어가는 표.
+     모델이 표에 inline style을 붙이는 날과 안 붙이는 날이 섞여서, 안 붙인 날은
+     브라우저 기본값으로 떨어져 모바일에서 열이 눌렸다. 여기를 기본값으로 삼고
+     렌더 단계에서 모델이 붙인 style은 걷어낸다 (render_report.strip_table_styles).
+
+     핵심은 word-break:keep-all이다. 기본값(break-word)이면 "국가채무"가
+     "국가채 / 무"로 쪼개지면서 열이 한없이 좁아진다. keep-all이면 낱말이
+     최소 폭을 버텨줘서 브라우저가 그 열에 폭을 내준다.
+     @media에 기대지 않는다 — 퍼블 아티클은 <head>를 버린다.
+     2026-11-30 대표님 제보로 추가. */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0 4px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  th, td {
+    padding: 9px 8px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid rgba(60,45,15,0.12);
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  th {
+    font-weight: 700;
+    color: var(--text);
+    background: rgba(255,255,255,0.5);
+    border-bottom: 2px solid rgba(60,45,15,0.18);
+  }
+  th:first-child, td:first-child { padding-left: 2px; }
+  th:last-child, td:last-child { padding-right: 2px; }
+  tr:last-child td { border-bottom: none; }
+
+  /* Rabbit Card (full 모드 전용) */
+  .rabbit-card {
+    background: var(--rabbit-bg);
+    border: 2px solid var(--rabbit-orange);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  .rabbit-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .rabbit-icon { font-size: 24px; }
+  .rabbit-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--rabbit-orange);
+  }
+  .rabbit-idea {
+    background: white;
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 10px 0;
+    border-left: 3px solid var(--rabbit-orange);
+  }
+  .rabbit-idea-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--rabbit-orange);
+    margin-bottom: 4px;
+  }
+  .rabbit-idea-text {
+    font-size: 13px;
+    color: var(--text-sub);
+    line-height: 1.7;
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 32px 0 48px;
+    color: var(--text-sub);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 20px;
+  }
+  footer .logo-text {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+  footer a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .footer-note {
+    text-align: center;
+    padding: 32px 0 48px;
+    color: var(--text-sub);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 20px;
+  }
+  .footer-note.share .share-brand {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+
+  /* Responsive */
+  @media (max-width: 480px) {
+    .header__title, .header-title { font-size: 21px; }
+    .pulse-row-domestic { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .pulse-row-global { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .pulse-value { font-size: 14px; }
+    .pulse-label { font-size: 10px; }
+    .news-title { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="header-top">
+      <div class="brand">래빗해빛 경제 브리핑</div>
+      <div class="date-badge">2026년 12월 11일 금요일</div>
+    </div>
+    <h1 class="header__title">오늘의 경제 뉴스</h1>
+    <div class="header-subtitle">햇님이들을 위한 오늘의 경제 한 입 🌞</div>
+  </div>
+</header>
+
+<div class="container">
+
+  <div class="market-pulse">
+    <div style="text-align:center; margin-bottom:14px;">
+      <span style="display:inline-block; background:linear-gradient(135deg, var(--yellow-warm), var(--rabbit-orange)); color:white; font-size:13px; font-weight:700; padding:6px 18px; border-radius:20px; letter-spacing:0.5px;">📊 오늘의 경제지표 한눈에 보기!</span>
+    </div>
+    <div class="pulse-section">
+      <div class="pulse-section-label">🇰🇷 국내</div>
+      <div class="pulse-row pulse-row-domestic">
+        <div class="pulse-item">
+          <div class="pulse-label">환율 (KRW/USD)</div>
+          <div class="pulse-value down">1,329.50</div>
+          <div class="pulse-change down">▼ 3.00 (-0.23%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">코스피</div>
+          <div class="pulse-value down">5,177.10</div>
+          <div class="pulse-change down">▼ 173.99 (-3.25%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">국고채 10년</div>
+          <div class="pulse-value down">3.68%</div>
+          <div class="pulse-change down">▼ 0.040%p</div>
+        </div>
+      </div>
+    </div>
+    <div class="pulse-section">
+      <div class="pulse-section-label">🌍 글로벌</div>
+      <div class="pulse-row pulse-row-global">
+        <div class="pulse-item">
+          <div class="pulse-label">S&P 500</div>
+          <div class="pulse-value down">7,046.57</div>
+          <div class="pulse-change down">▼ 211.50 (-2.91%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">다우</div>
+          <div class="pulse-value down">49,148.59</div>
+          <div class="pulse-change down">▼ 1,586.58 (-3.13%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">WTI</div>
+          <div class="pulse-value down">$81.04</div>
+          <div class="pulse-change down">▼ $0.97 (-1.18%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">금/g</div>
+          <div class="pulse-value down">157,530원</div>
+          <div class="pulse-change down">▼ 5,342원 (-3.28%)</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border); text-align:center; font-size:12px; color:var(--text-sub); line-height:1.8;">
+      <div>📌 기준금리 — 🇰🇷 한국 <strong style="color:var(--text); font-size:13px;">3.25%</strong> | 🇺🇸 미국 <strong style="color:var(--text); font-size:13px;">4.25%</strong> <span style="opacity:0.5;">(한미 금리차 -1.00%p)</span></div>
+      <div style="margin-top:8px; font-size:11px;">
+        <div>🔮 전망 — 🇰🇷 <span style="color:#E55C20; font-weight:600;">12/23 금통위 3.25% 추가 인상 여부 결정 예정, 최종금리 3.50% 전망 우세</span></div>
+        <div style="margin-top:4px;">🇺🇸 <span style="color:#3B82F6; font-weight:600;">12/9 FOMC 4.00~4.25% 인상 완료, 2027년 말 점도표 중앙값 4.6% (추가 2회 시사)</span></div>
+      </div>
+    </div>
+  </div>
+
+
+  <div class="section">
+    <div class="section-label">📰 오늘의 주요 경제뉴스</div>
+    <div class="news-card">
+      <div class="news-num">1</div>
+      <h2 class="news-title">📉 코스피 오전 4%대 급락…개장 7분 만에 사이드카 발동</h2>
+      <div class="news-body">
+<p>12/11 코스피가 장 초반 5,109p까지 밀리며 4.5% 가까이 떨어졌어요. 개장 7분 만에 매도 사이드카(코스피200 선물이 기준가보다 5% 이상 급락할 때 발동하는 5분 거래 속도 제한 장치)가 발동됐고, 코스닥도 4%대 하락하며 700선을 위협했습니다.</p><p>원인은 간밤 미국 증시 급락이에요. 연준이 2027년 금리를 추가로 두 번 더 올릴 수 있다고 시사한 뒤, 미국 11월 물가 지표가 예상보다 높게 나오면서 금리 인하 기대가 꺾였거든요. S&P 500이 2.91%, 다우존스가 3.13% 빠진 충격이 그대로 넘어왔습니다.</p><p>특히 삼성전자와 SK하이닉스가 5~7%씩 내리며 반도체 대형주가 직격탄을 맞았어요. 원·달러 환율은 직전 거래일보다 9.5원 오른 1,330.7원대로 출발했어요.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">계좌를 여셨다면 이미 보셨겠지만, 오늘 하락은 한국 기업 실적 문제가 아니라 미국 금리 경로가 바뀐 충격입니다. 연준이 내년에 두 번 더 금리를 올릴 수 있다고 시사했고, 거기에 미국 물가까지 꺾이지 않은 게 겹쳤습니다. 반도체 ETF나 삼성전자·SK하이닉스를 보유하신 분들이 체감이 클 거예요. 단기 변동성이 큰 날엔 한꺼번에 움직이기보다 여러 번 나눠서 거래(분할 매수·매도)하는 게 리스크를 줄이는 방법입니다. 1/28 미국 1월 FOMC에서 실제로 추가 인상을 단행하는지가 다음 분기점이에요.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">코스피 (12/11 오전 장중)</span>
+          <span class="data-value down">5,177.1p</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">S&P 500 (12/10 현지 마감)</span>
+          <span class="data-value down">7,046.6p (-2.91%)</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">원·달러 환율 (12/11 오전)</span>
+          <span class="data-value up">1,329.5원</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">필라델피아 반도체지수</span>
+          <span class="data-value down">-4.69%</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://www.etoday.co.kr/news/view/2659728" target="_blank">이투데이</a> · <a href="https://news.jkn.co.kr/post/1157898" target="_blank">재경일보</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">2</div>
+      <h2 class="news-title">🏦 고위험 주담대 위험가중치 최대 4배…내년 1분기 시행</h2>
+      <div class="news-body">
+<p>12/10 금융당국이 고위험 주택담보대출에 대한 자본규제를 대폭 강화했어요. 위험가중치란 은행이 대출을 얼마나 위험하게 보느냐를 나타내는 비율로, 이게 높아지면 은행은 같은 대출에 더 많은 자본을 쌓아야 해서 사실상 대출을 줄이게 돼요.</p><p>구체적으로는 세 가지 조건을 적용해요. 집값이 25억 원을 넘고 LTV(집값 대비 대출 비율)가 40%를 초과하면 위험가중치를 현행보다 4배로, 대출액 4억 원 초과이면서 DSR(내 연소득 대비 원리금 상환액 비율)이 35%를 넘으면 3배, 3주택 이상 보유자 주담대는 2.5배로 높입니다. 내년 1분기부터 은행권에 적용됩니다.</p><p>대출 한도 자체가 직접 줄어드는 규정은 아니지만, 은행들이 고위험 주담대를 꺼리게 돼 실질적으로 고가 주택 대출 문턱이 높아질 가능성이 커요!</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">주로 고가 주택이나 다주택자에게 집중된 규제라, 1~2주택 평범한 직장인 대출에는 직접 영향이 적어요. 다만 은행 전체의 주담대 여력이 줄어들면 금리 조건이 까다로워질 수 있으니, 내년 1분기 전에 대출 갱신이나 신규 주담대를 고려하신 분이라면 타이밍을 미리 살펴두는 게 좋습니다. 25억 이하 주택에 LTV·DSR 여유가 있는 분들은 직접적인 영향 범위에서 벗어나요.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">초고가(25억 초과) LTV 40% 초과 위험가중치</span>
+          <span class="data-value up">최대 4배</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">대출 4억 초과·DSR 35% 초과 위험가중치</span>
+          <span class="data-value up">3배</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">3주택 이상 보유자 위험가중치</span>
+          <span class="data-value up">2.5배</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">시행 시점</span>
+          <span class="data-value ">내년 1분기</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://www.dailian.co.kr/news/view/1725929/%EC%98%A4%EB%8A%98-%EB%B6%80%EB%8F%99%EC%82%B0-LH-%EB%AF%BC%EA%B0%84%ED%83%9D%EC%A7%80-%EB%AF%B8%EB%B6%84%EC%96%91%EB%8F%84-2026" target="_blank">데일리안</a> · <a href="https://www.fnnews.com/news/202612101827232402" target="_blank">파이낸셜뉴스</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">3</div>
+      <h2 class="news-title">🏘️ LH, 수도권 민간택지 미분양도 기준가 100%에 사들인다</h2>
+      <div class="news-body">
+<p>12/10 정부가 LH 미분양 매입확약 대상을 넓혔어요. 매입확약이란 미분양이 발생하면 LH(한국토지주택공사)가 사전에 약정한 가격으로 해당 주택을 사주기로 미리 약속하는 제도인데, 그간 LH가 직접 공급한 공공택지에만 적용됐는데 이번에 수도권 규제지역의 민간택지까지 확대됩니다.</p><p>대상은 수도권 규제지역 전용 30~85㎡ 아파트·연립주택으로, 강남 3구와 용산구는 제외돼요. 매입 가격은 분양가와 감정가 중 낮은 금액의 85~89%를 기본으로 적용하고, 내년 3월까지 조기 신청·착공 조건을 충족하면 최대 100%까지 올라가요. 추가 대상은 약 3만 8,000가구 규모예요.</p><p>LH가 매입한 주택은 무주택 서민을 위한 공공임대주택으로 공급됩니다. 관건은 LH 재원 확보인데, 기존 매입확약 착공률이 42%에 그쳐 실제 공급 증가로 이어질지는 더 지켜봐야 합니다.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">당장 청약을 준비하신 분보다는 전세 시장을 보시는 분들에게 중장기적으로 닿는 뉴스예요. 민간 착공이 늘어나면 2~3년 뒤 공급 물량이 늘고, 그게 전셋값 안정으로 이어지는 경로입니다. 다만 기존 확약의 착공률이 42%에 그쳤다는 점에서, 오늘 발표가 실제 공급 증가로 이어지는 데는 시간이 걸릴 수 있어요. 사업 공고가 12월 중 나오는 만큼 구체적인 내용은 그때 한 번 더 살피면 됩니다.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">추가 매입확약 대상</span>
+          <span class="data-value up">약 3만 8,000가구</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">기본 매입확약률</span>
+          <span class="data-value ">85~89%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">조기 착공 시 최대 매입확약률</span>
+          <span class="data-value up">100%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">기존 확약 착공률</span>
+          <span class="data-value down">42%</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://m.sedaily.com/article/20119561" target="_blank">서울경제</a> · <a href="https://biz.heraldcorp.com/article/10965552" target="_blank">헤럴드경제</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">4</div>
+      <h2 class="news-title">📊 반도체 돈이 국내 경제 안에서 돌지 않는다…한은 경고</h2>
+      <div class="news-body">
+<p>12/10 한국은행이 발표한 보고서에 따르면 올해 1~10월 경상수지 누적 흑자가 약 3,900억 달러로, 지난해 연간 흑자(1,231억 달러)의 세 배를 이미 넘었어요. 연간으로는 5,000억 달러에 이를 것으로 보는데, 이는 2001~2025년 평균 흑자의 10배 넘는 규모입니다.</p><p>흑자의 주역은 삼성전자와 SK하이닉스예요. 두 회사가 AI용 반도체 수출로 막대한 이익을 냈는데, 올해 두 회사의 순대출(저축에서 투자를 뺀 여윳돈) 규모가 지난해 40~50조 원에서 약 360조 원으로 급증했어요. 반도체 공장을 하나 짓는 데 3~5년이 걸리다 보니 번 돈을 바로 투자로 쓰지 못하고 회사 안에 쌓이는 거예요.</p><p>한은은 이 돈이 배당이나 투자로 흘러나와야 내수 경제가 살아난다고 지적했습니다. 경상수지 흑자가 역대급이라는 뉴스와 체감 경기 사이에 이만한 거리가 있는 이유가 여기 있어요.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">반도체 수출로 나라는 사상 최대 흑자인데 내 월급과 체감 물가는 별 차이가 없는 느낌, 이 보고서가 그 이유를 설명해줘요. 번 돈이 기업 안에 쌓여 있고 소비나 투자로 풀리는 데 시차가 있다는 겁니다. 삼성전자·SK하이닉스 주식을 보유하신 분들은 배당 확대나 자사주 소각 같은 주주환원 정책이 얼마나 늘어나는지 눈여겨보세요!</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">올해 경상수지 흑자 전망</span>
+          <span class="data-value up">약 5,000억 달러</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">1~10월 누적 흑자</span>
+          <span class="data-value up">약 3,900억 달러</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">삼성·SK하닉스 순대출 추산</span>
+          <span class="data-value up">약 360조 원</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">2001~2025년 연평균 흑자</span>
+          <span class="data-value ">486억 달러</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://www.newspim.com/news/view/20261210000620" target="_blank">뉴스핌</a> · <a href="https://m.news.nate.com/view/20261210n17611" target="_blank">네이트뉴스(한겨레)</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">5</div>
+      <h2 class="news-title">🤖 챗GPT, 사용량은 많은데 매출은 제자리…오픈AI에 무슨 일?</h2>
+      <div class="news-body">
+<p>오픈AI의 11월 말 기준 연환산 매출(지금 속도로 1년을 계산했을 때 나오는 연간 추정 매출)이 500억 달러로 두 달째 거의 늘지 않았어요. 회사의 4분기 내부 목표보다 약 20% 낮은 수준이에요. 최신 모델 GPT-6.2를 썼더니 기대에 못 미쳤다는 평가가 나오면서, 개인·기업 고객 모두 예상만큼 지갑을 열지 않은 겁니다.</p><p>반면 경쟁사 앤트로픽은 기업용 AI(코딩·업무 자동화) 시장에서 오픈AI를 앞질렀고, 올해 역대 최대 규모인 810억 달러의 기업공개(IPO)로 대규모 자금을 확보했습니다. 오픈AI는 앤트로픽보다 매출은 적고 손실은 훨씬 큰 상황에서, 2030년까지 7,500억 달러 규모의 컴퓨팅 비용 계약까지 묶여 있어요.</p><p>오픈AI 성장 둔화 소식은 엔비디아·AI 인프라 기업 주가를 흔드는 직접적인 이유가 됩니다. 간밤 미국 증시 급락에 이 뉴스가 불쏘시개 역할을 했고, 오늘 코스피 반도체주 급락으로까지 이어졌어요.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">AI 사용량은 늘었는데 매출이 안 느는 이유, 쉽게 말하면 사람들이 쓰긴 쓰되 돈을 더 내는 단계까지 가지 않은 거예요. 미국 AI 기술주나 엔비디아 ETF를 갖고 계신 분들은 AI 기업의 실제 수익성이 성장 속도를 따라잡고 있는지를 같이 봐야 합니다. 성장 둔화가 오픈AI 한 곳의 문제인지, 산업 전체 흐름인지를 가르는 분기점은 내년 각 AI 기업들의 연간 실적 발표 시즌이에요.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">오픈AI 연환산 매출 (11월 말)</span>
+          <span class="data-value ">500억 달러</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">내부 목표 대비 미달</span>
+          <span class="data-value down">약 20%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">앤트로픽 IPO 조달 규모</span>
+          <span class="data-value up">810억 달러</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">오픈AI 2030년까지 컴퓨팅 약정</span>
+          <span class="data-value ">7,500억 달러</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://www.aitimes.com/news/articleView.html?idxno=218123" target="_blank">AI타임스</a> · <a href="https://www.fnnews.com/news/202612041218189085" target="_blank">파이낸셜뉴스</a>      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">📚 경제 기초 다지기</div>
+    <div class="explainer">
+      <div class="explainer-badge">이번 편 개념 정리</div>
+      <h3 class="explainer-title">연환산 매출(ARR)이 뭐예요? 왜 오픈AI 매출을 이 숫자로 발표하나요?</h3>
+      <div class="explainer-body">오늘 오픈AI 카드에서 '연환산 매출 500억 달러'라는 표현이 나왔는데, 이게 실제로 1년에 번 돈이 아니에요. 연환산 매출(ARR·Annualized Run Rate)이란 지금 이 순간 나오는 월 매출에 12를 곱해서, '이 속도가 1년 계속되면 얼마가 될까'를 추산한 숫자예요. 예를 들어 11월 한 달 매출이 42억 달러라면 42 × 12 = 500억 달러가 되는 거예요. 왜 이걸 쓰냐면, 아직 흑자도 내지 못하고 성장 중인 스타트업은 지난해 연간 실적보다 '지금 얼마나 빠르게 크고 있는지'가 더 중요한 지표라서예요. 문제는 성장이 둔화하면 이 숫자가 가장 먼저 멈추게 된다는 거예요. 오픈AI가 두 달째 500억 달러에 머물렀다는 건, 한 달 매출이 그 사이 거의 안 늘었다는 뜻입니다. 비상장 기업이라 정식 분기 실적을 볼 수 없는 대신, 투자자들은 이 연환산 매출을 성장 신호로 보고 있어요.</div>
+    </div>
+  </div>
+
+  <div class="ladder">
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=book&s=ladder&v=c0&a=role" target="_blank" rel="noopener">
+      <div class="ladder-thumb is-book"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/book.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">잘잘잘돈</div>
+        <div class="ladder-desc">용어는 알겠는데 뭘 먼저 할지 모르겠을 때가 있잖아요. 책에는 전체 로드맵과 생생한 제 스토리를 담았어요!</div>
+        <span class="ladder-cta">보러 가기 →</span>
+      </div>
+    </a>
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=taling&s=ladder&v=c0&a=role" target="_blank" rel="noopener">
+      <div class="ladder-thumb"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/taling.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">60일 월급테크 챌린지</div>
+        <div class="ladder-desc">좀 더 구체적인 실행 플랜이 필요하다면? 60일 월급테크 챌린지, 따라만 오면 어느새 계좌 세팅이 완성되어 있을 거예요!</div>
+        <span class="ladder-cta">보러 가기 →</span>
+      </div>
+    </a>
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=mf_wait3&s=ladder&v=c5&a=ask" target="_blank" rel="noopener">
+      <div class="ladder-thumb"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/moneyfreelab-2.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">머니프리랩 4주 스터디</div>
+        <div class="ladder-desc">경제 기사는 읽는데 내 돈이랑 연결이 안 된다면, 머니프리랩에서 같이 해봐요!</div>
+        <span class="ladder-cta">3기 오픈 알림 받기 →</span>
+      </div>
+    </a>
+  </div>
+
+  <div class="section">
+    <div class="section-label">💡 오늘의 한줄 인사이트</div>
+    <div class="insight-box">
+      <div class="insight-header">
+        <span class="insight-icon">🐰</span>
+        <span class="insight-title">래빗해빛이 보는 오늘의 핵심</span>
+      </div>
+      <div class="insight-body">오늘 뉴스들을 관통하는 흐름은 하나예요. <strong>돈이 많이 버는데 돌지 않는다는 것</strong>입니다. 반도체 수출로 경상수지는 연간 5,000억 달러라는 사상 최대 흑자인데, 그 돈은 소수 기업 안에 쌓여 있고 내수로 흘러나오지 못하고 있어요. AI는 사용량이 급증했는데 오픈AI 매출은 두 달째 제자리이고, 미국 연준은 고물가를 꺾겠다며 내년에도 금리를 더 올리겠다고 했습니다. 그런데 오늘 코스피 계좌는 4% 넘게 빠졌어요. 돈이 많은 세상이 꼭 내 계좌가 웃는 세상은 아닌 셈입니다. <strong>1/28 미국 1월 FOMC가 다음 분기점</strong>이에요.</div>
+    </div>
+  </div>
+
+
+  <footer>
+    <div class="logo-text">부자습관은 래빗해빛 🐰</div>
+    <p>햇님이들을 위한 오늘의 경제 한 입 🌞</p>
+    <p style="margin-top:8px;">
+      <a href="https://www.youtube.com/@rabbit._.habbit" target="_blank">유튜브</a> · 
+      <a href="https://www.instagram.com/rabbit._.habbit/" target="_blank">인스타그램</a>
+    </p>
+    <p style="margin-top:8px; opacity:0.5;">본 보고서는 경제 뉴스의 요약본이며, 투자 판단의 근거가 될 수 없습니다.</p>
+  </footer>
+
+</div>
+
+</body>
+</html>
