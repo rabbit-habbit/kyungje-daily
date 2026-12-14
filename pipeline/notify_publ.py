@@ -19,6 +19,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -65,8 +66,10 @@ def _load_group_note(date_iso: str) -> str:
 
 
 try:
+    from pipeline.signed_link import check_url as signed_link_check
     from pipeline.signed_link import signed_brief_url
 except ImportError:  # 스크립트 직접 실행 시 (python pipeline/notify_publ.py)
+    from signed_link import check_url as signed_link_check
     from signed_link import signed_brief_url
 
 
@@ -210,6 +213,35 @@ def _sent_mark() -> str:
 _OVERLAY_CLOSE = ("닫기", "지금 콘솔 계속 쓰기", "계속 쓰기", "확인", "나중에")
 
 
+def _verify_links(message: str) -> None:
+    """보낼 메시지 안의 서명 링크를 실제로 열어보고, 안 열리면 **안 보낸다.**
+
+    2026-12-14에 로컬 .env의 LINK_SIGN_KEY가 실제 키와 달라서 서명이 틀린
+    링크가 그룹톡으로 나갔다. 구독자가 누르자 "링크가 올바르지 않아요"(403)가
+    떴다. publ 그룹 채팅은 보낸 메시지를 지울 수도 고칠 수도 없다. 그래서
+    **안 보내고 멈추는 쪽이 싸다.** 못 보낸 것은 나중에 보낼 수 있지만,
+    잘못 보낸 것은 영영 남는다.
+
+    단, 네트워크가 안 되는 것(코드 0)은 서명이 틀린 것과 다르다. 그때는
+    경고만 남기고 보낸다. 워커가 잠깐 안 뜬다고 그날 치를 통째로 거를
+    수는 없다.
+    """
+    urls = re.findall(r"https://economy-proxy[^\s\"'<>]+", message)
+    for url in urls:
+        code, why = signed_link_check(url)
+        if code == 200:
+            logger.info("링크 확인: HTTP 200")
+            continue
+        if code == 0:
+            logger.warning("링크를 확인하지 못했다 (%s) - 그래도 보낸다", why)
+            continue
+        raise RuntimeError(
+            f"링크가 열리지 않아 보내지 않습니다: HTTP {code} ({why})\n  {url}\n"
+            "  LINK_SIGN_KEY가 실제 키와 다를 수 있습니다. "
+            "GitHub Actions가 만든 링크를 쓰세요."
+        )
+
+
 def _dismiss_overlays(page) -> None:
     """화면을 덮은 공지 팝업을 치운다. 못 치워도 멈추지 않는다.
 
@@ -330,6 +362,9 @@ def post_daily(
         raise RuntimeError("PUBL_EMAIL / PUBL_PASSWORD 환경변수가 필요합니다.")
 
     room_url = room_url or os.environ.get("PUBL_ROOM_URL", DEFAULT_ROOM_URL)
+
+    # ★ 브라우저를 열기 전에 막는다. 한 번 보내면 못 지운다.
+    _verify_links(message)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
