@@ -488,8 +488,11 @@ def _link_to_paid_catalog(page, article_title: str) -> None:
     """
     logger.info("=== 유료 콘텐츠 카테고리 연결 ===")
     page.goto(MONETIZE_URL, wait_until="domcontentloaded", timeout=45_000)
-    _dismiss_overlays(page)
     page.wait_for_timeout(2_500)
+    # ★ 기다린 **뒤에** 치운다. 먼저 치우면 그 다음에 그려진 팝업이 그대로
+    #   남는다. 2026-12-14 재시도가 여기서 또 막혔다 (아티클은 등록됐고
+    #   유료 카탈로그 연결만 실패).
+    _dismiss_overlays(page)
 
     # 행 hover → 우측 액션(Contents / 콘텐츠 관리) 노출
     logger.info("카탈로그 행 hover: %s", CATALOG_ROW_LABEL)
@@ -502,7 +505,11 @@ def _link_to_paid_catalog(page, article_title: str) -> None:
         page.get_by_text("콘텐츠관리", exact=True)
     ).or_(page.get_by_text("Contents", exact=True)).first
     contents_link.wait_for(state="visible", timeout=10_000)
-    contents_link.click()
+    try:
+        contents_link.click(timeout=10_000)
+    except Exception:
+        _dismiss_overlays(page)
+        contents_link.click(force=True, timeout=10_000)
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(2_000)
 
