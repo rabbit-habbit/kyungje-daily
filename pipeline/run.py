@@ -1263,6 +1263,95 @@ def _lint_contradiction(report_data: dict) -> list[str]:
     return out
 
 
+# 역접으로 이어 놓고 앞뒤가 같은 방향을 가리키는 문장을 찾는다.
+# 2026-12-14 뉴스4: "OECD는 거래세를 낮추고 보유세를 높이라고 권고하고 있지만,
+# 국회를 통과한 세제개편은 보유세 강화에 무게가 쏠렸습니다." 권고도 보유세를
+# 올리라는 것이고 개편도 올린 것이라 '지만'이 설 자리가 없다. 대표님이 읽다가
+# 걸렸다. 사실이 틀린 게 아니라 접속어만 틀린 자리라 교열이 고칠 수 있다.
+_ADVERSATIVES = ("지만", "그러나", "하지만", "반면", "불구하고", "그런데도", "그럼에도")
+
+# 방향을 드러내는 낱말. 올림/내림 두 쪽만 본다. 세금·금리·규제처럼 "올린다
+# 내린다"로 말하는 것들이 걸리라고 고른 어휘다.
+_ADV_DIRS = (
+    ("올림", ("높이", "높였", "올리", "올랐", "올린", "올렸", "인상", "강화",
+              "확대", "상향", "늘리", "늘렸", "늘었", "증가")),
+    ("내림", ("낮추", "낮췄", "내리", "내렸", "내린", "인하", "완화", "축소",
+              "하향", "줄이", "줄였", "줄었", "감소")),
+)
+# 방향 낱말 앞 이만큼에서 대상을 찾는다. "보유세를 높이는" -> 보유세
+_ADV_BACK = 14
+_ADV_JOSA = ("으로", "에서", "까지", "부터", "를", "을", "은", "는", "이", "가",
+             "의", "에", "도", "만", "과", "와", "로")
+# 따옴표 안은 남의 말이지 글쓴이의 주장이 아니다. 이 한 줄이 오탐을 없앤다.
+# 11/17 뉴스: "구찌는 가격을 내렸지만 ... '가격 인하가 브랜드 가치를
+# 훼손한다'는 우려에 신중한 태도" - 뒤쪽 '가격 인하'는 인용이라 역접은 멀쩡하다.
+_ADV_QUOTE = re.compile(r"['\"\u2018\u201c][^'\"\u2019\u201d]{0,120}['\"\u2019\u201d]")
+
+
+def _adv_strip_josa(word: str) -> str:
+    for j in _ADV_JOSA:
+        if len(word) > len(j) + 1 and word.endswith(j):
+            return word[:-len(j)]
+    return word
+
+
+def _adv_pairs(side: str) -> set[tuple[str, str]]:
+    """한쪽 절에서 (대상, 방향)을 모은다. 따옴표 안은 센다 치지 않는다."""
+    quoted = [(m.start(), m.end()) for m in _ADV_QUOTE.finditer(side)]
+    out: set[tuple[str, str]] = set()
+    for direction, words in _ADV_DIRS:
+        for w in words:
+            k = 0
+            while True:
+                i = side.find(w, k)
+                if i < 0:
+                    break
+                k = i + len(w)
+                if any(a <= i < b for a, b in quoted):
+                    continue
+                before = re.findall(r"[가-힣]{2,}", side[max(0, i - _ADV_BACK):i])
+                if not before:
+                    continue
+                term = _adv_strip_josa(before[-1])
+                if len(term) >= 2:
+                    out.add((term, direction))
+    return out
+
+
+def _lint_adversative(report_data: dict) -> list[str]:
+    """'~지만'으로 이었는데 앞뒤가 같은 방향이면 알린다.
+
+    같은 **대상**이 양쪽에 나오고 그 방향까지 같을 때만 센다. 방향만 같은 것은
+    세지 않는다 - "미국이 금리를 올렸는데 코스피는 올랐어요"(12/10 멘트)는
+    둘 다 '올림'이지만 대상이 달라 역접이 맞는 문장이다. 좁게 잡은 이유다.
+
+    과거 지면 145편 29,587문장으로 재봤다. 걸린 것은 12/14 그 문장 하나뿐이다.
+    """
+    out = []
+    cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
+    for n, card in enumerate(cards, 1):
+        for sent in _card_sentences(card):
+            for mark in _ADVERSATIVES:
+                i = sent.find(mark)
+                if i < 0:
+                    continue
+                left, right = sent[:i], sent[i + len(mark):]
+                if len(left) < 6 or len(right) < 6:
+                    continue
+                same = _adv_pairs(left) & _adv_pairs(right)
+                if not same:
+                    continue
+                term, direction = sorted(same)[0]
+                out.append(
+                    f"뉴스{n} - 역접('{mark}')인데 앞뒤가 같은 방향이다. "
+                    f"앞도 뒤도 '{term} {direction}'을 말한다. 역접을 빼고 같은 "
+                    f"방향으로 잇거나, 정말 어긋나는 대목이 있으면 그것을 "
+                    f'밝힌다: "{sent.strip()[:90]}..."'
+                )
+                break
+    return out
+
+
 def _lint_early_rerun(report_data: dict, pending_items: list[dict]) -> list[str]:
     """결론 날짜가 아직 오지 않은 사건을 그 전에 또 실었는지 본다.
 
@@ -1559,7 +1648,10 @@ def _writing_lints_for(report_data: dict, date_str: str) -> dict[str, list[str]]
         "멋 부린 말": _lint_fancy_words(report_data) + _lint_newspaper_idioms(report_data),
         # 앞뒤가 안 맞는 것은 교열로 고쳐진다 - 구절 하나를 지우거나 시점을
         # 밝히면 되고, 새 뉴스를 찾아올 필요가 없다.
-        "앞뒤가 안 맞음": _lint_contradiction(report_data),
+        "앞뒤가 안 맞음": (
+            _lint_contradiction(report_data)
+            + _lint_adversative(report_data)
+        ),
         "맺음 점검": (
             _lint_flat_closing(report_data)
             + _lint_closing_tic(report_data)

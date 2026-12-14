@@ -314,6 +314,39 @@ def _parse_te_yield(html: str) -> Optional[tuple[float, float]]:
     return None
 
 
+def _parse_te_day_change(html: str) -> Optional[float]:
+    """채권 표의 'Day' 칸에서 하루 변동(%p)을 읽는다.
+
+    Actual과 Previous가 같은 값으로 나오는 아침이 있다. 그쪽 숫자가 아직
+    당일로 안 넘어간 것인데, 그대로 빼면 변동이 0.000%p가 되고 지면에는
+    화살표 없는 검정 "― 0.000%p"가 나간다. 139편 중 18편이 그렇게 나갔고
+    그중 12편은 값이 실제로 움직인 날이었다 (11/24 +0.010, 12/4 +0.040,
+    12/14 -0.030). 금액은 맞고 변동폭만 틀리는 사고라 눈에 잘 안 띈다.
+
+    같은 페이지 위쪽 채권 표에는 하루 변동이 따로 적혀 있다:
+        South Korea 10Y | 3.62 | | -0.026% | ...
+    칸 위치는 헤더(day)로 찾는다. 자리로 세면 표가 한 칸만 바뀌어도 엉뚱한
+    값을 읽는데, 그건 0.000보다 나쁘다.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    for table in soup.find_all("table"):
+        headers = [th.get_text(strip=True).lower() for th in table.find_all("th")]
+        if "day" not in headers:
+            continue
+        d_idx = headers.index("day")
+        for tr in table.find_all("tr"):
+            cells = [td.get_text(strip=True) for td in tr.find_all("td")]
+            if len(cells) <= d_idx:
+                continue
+            if "korea" not in cells[0].lower() or "10y" not in cells[0].lower():
+                continue
+            try:
+                return float(cells[d_idx].replace("%", "").replace(",", "").strip())
+            except ValueError:
+                continue
+    return None
+
+
 def fetch_kr_10y() -> Indicator:
     """한국 10년물 국고채 금리 — tradingeconomics 스크래핑.
 
@@ -327,6 +360,19 @@ def fetch_kr_10y() -> Indicator:
         if parsed is None:
             raise RuntimeError("Could not locate yield row in tradingeconomics HTML")
         last, prev = parsed
+        if last == prev:
+            # 변동을 못 받은 아침이다. 0.000%p로 내보내기 전에 하루 변동 칸을
+            # 한 번 더 본다. 그것도 없으면 그때만 진짜 보합으로 둔다.
+            day = _parse_te_day_change(r.text)
+            if day:
+                prev = round(last - day, 3)
+                logger.info(
+                    "국고채10년: Actual/Previous가 %s로 같아 하루 변동 칸을 썼다 (%+.3f%%p)",
+                    last, day)
+            else:
+                logger.warning(
+                    "국고채10년: 변동을 못 구해 0.000%%p로 나간다 (Actual=Previous=%s). "
+                    "진짜 보합이 아닐 수 있다", last)
         return Indicator(
             key="kr_10y",
             name="국고채 10년",
