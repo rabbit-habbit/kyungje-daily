@@ -1,4 +1,4 @@
-"""이미 발행된 퍼블 아티클의 지표 바 숫자만 제자리에서 고친다.
+"""이미 발행된 퍼블 아티클을 제자리에서 고친다 (지표 바 숫자 / 본문 문장).
 
 왜 제자리 수정인가:
   글을 지우고 다시 올리면 URL(.../-783154)과 조회수가 바뀐다. 이미 그룹톡으로
@@ -18,17 +18,29 @@
 
 쓰는 법:
   # 읽기만 (저장 안 함)
-  python tools/fix_publ_rate.py --row 0 --label 26/12/8/화
+  python tools/fix_publ_post.py --row 0 --label 26/12/8/화
   # 실제 저장
-  python tools/fix_publ_rate.py --row 0 --label 26/12/8/화 --apply
+  python tools/fix_publ_post.py --row 0 --label 26/12/8/화 --apply
   # 바꿀 짝을 직접 주기 (기본값은 한국 3.00→3.25, 미국 3.75→4.00)
-  python tools/fix_publ_rate.py --row 3 --label 26/12/4/금 \\
+  python tools/fix_publ_post.py --row 3 --label 26/12/4/금 \\
       --pairs "3.75%=4.00%,-0.50%p=-0.75%p" --apply
 
+  # 본문 문장 고치기 (쉼표가 든 긴 문장은 --pairs로 못 준다)
+  python tools/fix_publ_post.py --row 0 --label 26/12/14/월 \\
+      --edits edits.json --apply
+
 --row 는 목록 화면의 위에서부터 0번. 먼저 --label 과 대조하므로 틀리면 멈춘다.
+
+--edits 는 [{"old": "...", "new": "..."}, ...] 꼴의 JSON 파일이다. 본문 어디든
+바꾸되 **각 old가 본문에 정확히 하나** 있어야 한다. 둘 이상이면 어느 것인지
+알 수 없으므로 멈춘다. 지표 바와 달리 구간을 좁히지 않으니 old를 넉넉히 길게
+준다. 2026-12-14에 처음 썼다 (역접이 틀린 문장 하나, 보유세 방향을 안 밝힌
+문장 하나).
 """
 import argparse
+import json
 import logging
+import re
 import os
 import sys
 from pathlib import Path
@@ -41,7 +53,7 @@ load_dotenv(ROOT / ".env", override=True)
 from pipeline.notify_publ_article import LIST_URL, SESSION_PATH, _perform_login
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
-log = logging.getLogger("fix_rate")
+log = logging.getLogger("fix_publ")
 OUT = ROOT / ".publ_images"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -77,8 +89,29 @@ def patch_bar(html: str, pairs: list[tuple[str, str]] | None = None) -> tuple[st
     return html[:i] + bar + html[j:], notes
 
 
+def patch_text(html: str, edits: list[dict]) -> tuple[str, list[str]]:
+    """본문 어디서든 바꾼다. 각 old가 정확히 하나일 때만 손댄다.
+
+    구간을 안 좁히는 대신 "하나뿐"을 조건으로 건다. 짧은 문자열을 주면
+    여러 군데가 걸려 멈추게 되는데, 그게 엉뚱한 자리를 고치는 것보다 낫다.
+    """
+    notes = []
+    out = html
+    for e in edits:
+        old, new = e["old"], e["new"]
+        n = out.count(old)
+        if n == 0:
+            return html, [f"본문에 없습니다 (이미 고쳐졌을 수 있습니다): {old[:40]}..."]
+        if n > 1:
+            return html, [f"본문에 {n}군데 있습니다 - 어느 것인지 알 수 없어 멈춥니다: {old[:40]}..."]
+        out = out.replace(old, new)
+        notes.append(f"{old[:34]}... -> {new[:34]}...")
+    return out, notes
+
+
 def run(row_index: int, label: str, apply: bool,
-        pairs: list[tuple[str, str]] | None = None) -> None:
+        pairs: list[tuple[str, str]] | None = None,
+        edits: list[dict] | None = None) -> None:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
@@ -140,15 +173,23 @@ def run(row_index: int, label: str, apply: bool,
             (OUT / f"src_before_{row_index}.html").write_text(before, encoding="utf-8")
             log.info("본문 %d자", len(before))
 
-            after, notes = patch_bar(before, pairs)
+            if edits:
+                after, notes = patch_text(before, edits)
+            else:
+                after, notes = patch_bar(before, pairs)
             for n in notes:
                 log.info("  · %s", n)
             if after == before:
                 log.warning("바뀐 것이 없습니다 - 저장하지 않습니다")
                 return
             (OUT / f"src_after_{row_index}.html").write_text(after, encoding="utf-8")
-            i = after.find(BAR_START)
-            log.info("수정 후 지표 바: %s", after[i:i + 260])
+            if edits:
+                for e in edits:
+                    k = after.find(e["new"])
+                    log.info("수정 후: ...%s...", after[max(0, k - 40):k + len(e["new"]) + 40])
+            else:
+                i = after.find(BAR_START)
+                log.info("수정 후 지표 바: %s", after[i:i + 260])
 
             if not apply:
                 log.info("🧪 DRY-RUN - 저장하지 않고 종료합니다")
@@ -179,6 +220,22 @@ def run(row_index: int, label: str, apply: bool,
             page.goto(post_url, wait_until="domcontentloaded", timeout=60_000)
             page.wait_for_timeout(5_000)
             txt = page.evaluate("() => document.body.innerText")
+            if edits:
+                plain = re.sub(r"<[^>]+>", "", txt)
+                bad = []
+                for e in edits:
+                    o = re.sub(r"<[^>]+>", "", e["old"])
+                    n_ = re.sub(r"<[^>]+>", "", e["new"])
+                    if o in plain:
+                        bad.append(f"옛 문장이 아직 보입니다: {o[:40]}...")
+                    elif n_ not in plain:
+                        bad.append(f"새 문장이 안 보입니다: {n_[:40]}...")
+                if bad:
+                    for m in bad:
+                        log.error("  ✗ %s", m)
+                    raise RuntimeError("저장은 했으나 본문이 바뀌지 않았습니다")
+                log.info("✅ 반영 확인 (본문 %d곳)", len(edits))
+                return
             line = next((l for l in txt.split("\n") if BAR_START in l), "(지표 바 줄 없음)")
             log.info("검증: %s", line)
             # 바꾼 값이 보이고 옛 값이 사라졌는지 짝마다 확인한다.
@@ -206,6 +263,7 @@ if __name__ == "__main__":
         help='바꿀 짝. 예: "3.75%%=4.00%%,-0.50%%p=-0.75%%p" '
              "(기본값: 3.00%%=3.25%%,3.75%%=4.00%%)",
     )
+    ap.add_argument("--edits", help='본문 치환 JSON 파일. [{"old": "...", "new": "..."}, ...]')
     a = ap.parse_args()
     pairs = None
     if a.pairs:
@@ -215,4 +273,10 @@ if __name__ == "__main__":
                 ap.error(f"--pairs 형식이 '옛값=새값'이 아닙니다: {part}")
             old, new = part.split("=", 1)
             pairs.append((old.strip(), new.strip()))
-    run(a.row, a.label, a.apply, pairs)
+    edits = None
+    if a.edits:
+        edits = json.loads(Path(a.edits).read_text(encoding="utf-8"))
+        if not isinstance(edits, list) or not all(
+                isinstance(e, dict) and "old" in e and "new" in e for e in edits):
+            ap.error('--edits 는 [{"old": "...", "new": "..."}, ...] 이어야 합니다')
+    run(a.row, a.label, a.apply, pairs, edits)
