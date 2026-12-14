@@ -30,7 +30,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from pipeline.notify_publ import _dismiss_overlays
+try:
+    from pipeline.notify_publ import _dismiss_overlays
+except ImportError:  # 스크립트 직접 실행 시 (python pipeline/notify_publ_article.py)
+    from notify_publ import _dismiss_overlays
 
 load_dotenv(override=True)
 logger = logging.getLogger(__name__)

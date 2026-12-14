@@ -224,17 +224,23 @@ def _dismiss_overlays(page) -> None:
 
 
 def _dismiss_overlays_inner(page) -> None:
+    # 팝업이 떠 있는지는 DOM으로 직접 본다. Playwright의 :visible 로 거르면
+    # publ의 모달 껍데기가 안 잡혀 "팝업 없음"으로 끝난다 (첫 판이 그랬다).
+    has_overlay = """() => Array.from(document.querySelectorAll(
+        '[id*="Modal"],[class*="modal"],[class*="Modal"],[role="dialog"]'))
+        .some(e => e.offsetParent !== null && e.getClientRects().length)"""
     for _ in range(3):
-        box = page.locator('[id*="Modal"], [class*="modal"], [role="dialog"]').first
-        if box.count() == 0 or not box.is_visible():
+        if not page.evaluate(has_overlay):
             return
-        text = (box.inner_text() or "").strip().replace("\n", " / ")[:120]
         clicked = False
         for label in _OVERLAY_CLOSE:
-            btn = box.locator(f'button:has-text("{label}"), a:has-text("{label}")').first
+            # ★ publ의 팝업 버튼은 <button>이 아니라 그냥 <div>다. 태그로 찾으면
+            #   못 찾는다. 글자가 **정확히** 같은 요소만 누른다. 부분 일치로
+            #   하면 그 글자를 품은 바깥 상자까지 걸려 엉뚱한 데를 누른다.
+            btn = page.get_by_text(label, exact=True).last
             try:
                 if btn.count() and btn.is_visible():
-                    logger.warning("공지 팝업을 닫는다 [%s] <- \"%s\"", label, text)
+                    logger.warning("공지 팝업을 닫는다: %s", label)
                     btn.click(timeout=5_000)
                     page.wait_for_timeout(1_200)
                     clicked = True
@@ -242,7 +248,7 @@ def _dismiss_overlays_inner(page) -> None:
             except Exception:
                 continue
         if not clicked:
-            logger.warning('팝업을 못 닫았다 - 아는 닫기 버튼이 없다: "%s"', text)
+            logger.warning("팝업이 떠 있는데 아는 닫기 버튼이 없다 - 강제 클릭에 맡긴다")
             return
 
 
