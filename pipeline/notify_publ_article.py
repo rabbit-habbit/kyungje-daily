@@ -30,6 +30,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from pipeline.notify_publ import _dismiss_overlays
+
 load_dotenv(override=True)
 logger = logging.getLogger(__name__)
 
@@ -255,6 +257,8 @@ def _count_articles_by_title(page, title: str) -> int:
     체크하면서 워크플로 전체가 성공으로 끝났다. 새 글은 없었다.
     """
     page.goto(LIST_URL, wait_until="networkidle")
+    # 그룹톡을 멈춰 세운 그 공지 팝업이 여기도 덮는다 (2026-12-14).
+    _dismiss_overlays(page)
     page.wait_for_timeout(1_500)
     try:
         return page.get_by_text(title, exact=False).count()
@@ -481,6 +485,7 @@ def _link_to_paid_catalog(page, article_title: str) -> None:
     """
     logger.info("=== 유료 콘텐츠 카테고리 연결 ===")
     page.goto(MONETIZE_URL, wait_until="domcontentloaded", timeout=45_000)
+    _dismiss_overlays(page)
     page.wait_for_timeout(2_500)
 
     # 행 hover → 우측 액션(Contents / 콘텐츠 관리) 노출

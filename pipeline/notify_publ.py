@@ -198,6 +198,54 @@ def _sent_mark() -> str:
     return "GROUPTALK" + "_SENT_MARK"
 
 
+# publ이 콘솔에 공지 팝업을 띄우면 그 투명 레이어가 채팅 입력창 위를 덮는다.
+# 2026-12-14 10:07에 "새 publ 콘솔이 열렸어요" 팝업이 떠서 그날 그룹톡이
+# 통째로 안 나갔다. 입력창은 찾았는데 클릭이 30초 동안 막히다 죽었다
+# (DesktopBasicModal ... intercepts pointer events). 아티클 게시는 그룹톡이
+# 성공해야 돌게 돼 있어서 같이 멈췄고, 유료 구독자가 그날 치를 못 받았다.
+#
+# 닫기 버튼은 **허용 목록**으로만 누른다. 금지 목록으로 하면 publ이 새로
+# 만든 버튼("새 콘솔로 가기" 같은 것)을 눌러 엉뚱한 데로 가버린다. 모르는
+# 버튼은 안 누르는 쪽이 맞다.
+_OVERLAY_CLOSE = ("닫기", "지금 콘솔 계속 쓰기", "계속 쓰기", "확인", "나중에")
+
+
+def _dismiss_overlays(page) -> None:
+    """화면을 덮은 공지 팝업을 치운다. 못 치워도 멈추지 않는다.
+
+    ★ 여기서 난 예외로 발행을 막지 않는다. 이건 거드는 장치고, 못 치우면
+      뒤의 강제 클릭이 받아낸다. 품질 장치가 발행을 막는 것은 어떤 품질
+      문제보다 비싸다 (_revise_step에 적어둔 것과 같은 이유다).
+    """
+    try:
+        _dismiss_overlays_inner(page)
+    except Exception as exc:
+        logger.warning("팝업 정리 중 무시한 오류: %s", str(exc).split("\n")[0])
+
+
+def _dismiss_overlays_inner(page) -> None:
+    for _ in range(3):
+        box = page.locator('[id*="Modal"], [class*="modal"], [role="dialog"]').first
+        if box.count() == 0 or not box.is_visible():
+            return
+        text = (box.inner_text() or "").strip().replace("\n", " / ")[:120]
+        clicked = False
+        for label in _OVERLAY_CLOSE:
+            btn = box.locator(f'button:has-text("{label}"), a:has-text("{label}")').first
+            try:
+                if btn.count() and btn.is_visible():
+                    logger.warning("공지 팝업을 닫는다 [%s] <- \"%s\"", label, text)
+                    btn.click(timeout=5_000)
+                    page.wait_for_timeout(1_200)
+                    clicked = True
+                    break
+            except Exception:
+                continue
+        if not clicked:
+            logger.warning('팝업을 못 닫았다 - 아는 닫기 버튼이 없다: "%s"', text)
+            return
+
+
 def _send_message(page, room_url: str, message: str) -> None:
     logger.info("채팅방 이동: %s", room_url)
     page.goto(room_url, wait_until="networkidle")
@@ -212,7 +260,13 @@ def _send_message(page, room_url: str, message: str) -> None:
         '[contenteditable="true"]'
     ).first
     input_box.wait_for(state="visible", timeout=15_000)
-    input_box.click()
+    _dismiss_overlays(page)
+    try:
+        input_box.click(timeout=10_000)
+    except Exception as exc:
+        # 팝업을 못 치웠을 때의 마지막 수단. 여기서 포기하면 그날 치가 안 나간다.
+        logger.warning("입력창 클릭이 막혔다 - 강제로 누른다: %s", str(exc).split("\n")[0])
+        input_box.click(force=True, timeout=10_000)
     input_box.fill(message)
     page.wait_for_timeout(300)
 

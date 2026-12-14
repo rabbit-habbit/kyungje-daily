@@ -50,6 +50,7 @@ sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env", override=True)
+from pipeline.notify_publ import _dismiss_overlays
 from pipeline.notify_publ_article import LIST_URL, SESSION_PATH, _perform_login
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -130,6 +131,7 @@ def run(row_index: int, label: str, apply: bool,
                 page.goto(LIST_URL, wait_until="domcontentloaded", timeout=60_000)
                 page.wait_for_timeout(3_500)
             ctx.storage_state(path=str(SESSION_PATH))
+            _dismiss_overlays(page)
 
             # 행 확인: 인덱스가 밀렸으면 여기서 멈춘다
             rows = page.evaluate("""() => Array.from(document.querySelectorAll('div'))
