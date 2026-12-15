@@ -15,6 +15,8 @@ import argparse
 import copy
 import itertools
 import json
+import urllib.request
+import html as html_mod
 import logging
 import os
 import re
@@ -1235,6 +1237,61 @@ def _episodes_for_swap(episode: dict, date_str: str) -> list:
     return out
 
 
+# 출처가 본문을 실제로 뒷받침하는지. 주소 꼴만 보던 검사를 뚫고
+# 2026-12-15에 엉뚱한 기사가 출처로 달렸다 - 수입물가 카드에 반도체 수출
+# 기사가 붙었다. 주소는 멀쩡했고 200도 떴다. 형식만으로는 못 거른다.
+#
+# 실측(2026-12-15): 진짜 출처 세 곳은 카드 숫자(4.1·151.04·4.3·17.0)를
+# 담고 있었고, 무관한 기사 한 곳은 하나도 없었다. 숫자로 갈린다.
+_SRC_MIN_TEXT = 500      # 이보다 짧으면 읽을 거리가 없다고 보고 판단하지 않는다
+_SRC_MIN_DIGITS = 3      # "5%" 같은 짧은 수는 아무 데나 있어서 안 센다
+
+
+def _page_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (link check)"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        if r.status != 200:
+            return ""
+        raw = r.read().decode(r.headers.get_content_charset() or "utf-8", "ignore")
+    raw = re.sub(r"<script.*?</script>|<style.*?</style>", "", raw, flags=re.S)
+    return html_mod.unescape(re.sub(r"<[^>]+>", " ", raw))
+
+
+def _source_backs_card(card: dict) -> str:
+    """출처 기사가 카드의 숫자를 담고 있는지. 통과면 빈 문자열.
+
+    **못 읽은 것은 벌하지 않는다.** 언론사는 봇을 막거나 본문을 JS로 그리는
+    곳이 많다. 읽을 거리가 있는 기사가 하나라도 있는데 그 어디에도 카드
+    숫자가 없을 때만 버린다. 거짓 경고는 사람이 넘기면 되지만, 멀쩡한
+    기사를 버리면 그날 카드가 한 장 빈다.
+    """
+    nums = []
+    for kn in (card.get("key_numbers") or []):
+        if isinstance(kn, dict):
+            v = re.sub(r"[^0-9.]", "", str(kn.get("value") or ""))
+            if len(v.replace(".", "")) >= _SRC_MIN_DIGITS:
+                nums.append(v)
+    srcs = [s for s in (card.get("sources") or []) if isinstance(s, dict) and s.get("url")]
+    if not nums or not srcs:
+        return ""      # 판단할 거리가 없다
+
+    readable = 0
+    for s in srcs:
+        try:
+            txt = _page_text(str(s["url"]))
+        except Exception:  # noqa: BLE001
+            continue
+        if len(txt) < _SRC_MIN_TEXT:
+            continue
+        readable += 1
+        if any(n in txt for n in nums):
+            return ""
+    if readable == 0:
+        logger.warning("출처를 하나도 못 읽었다 - 뒷받침은 확인하지 못했지만 넘어간다")
+        return ""
+    return f"출처 기사에 카드 숫자({'·'.join(nums[:3])})가 하나도 없다"
+
+
 def _swap_copied_cards(
     report_data: dict,
     prev_news: list,
@@ -1286,7 +1343,8 @@ def _swap_copied_cards(
             logger.warning("  → 바꿀 거리를 못 찾았다. 원래 카드를 그대로 둔다")
             continue
 
-        bad = _looks_made_up(new_card)
+        bad = _looks_made_up(new_card) or _safe(
+            lambda: _source_backs_card(new_card), "", "출처 뒷받침 확인")
         if bad:
             logger.warning("  → 지어낸 것 같아 버린다 (%s). 원래 카드를 그대로 둔다", bad)
             continue

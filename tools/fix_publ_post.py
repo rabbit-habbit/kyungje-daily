@@ -38,6 +38,7 @@
 문장 하나).
 """
 import argparse
+import html as html_mod
 import json
 import logging
 import re
@@ -225,9 +226,19 @@ def run(row_index: int, label: str, apply: bool,
             if edits:
                 plain = re.sub(r"<[^>]+>", "", txt)
                 bad = []
+                # ★ publ은 저장하면서 글자를 다시 인코딩한다 (… → &hellip;,
+                #   · → &middot;). 그대로 비교하면 멀쩡히 저장된 글을 두고
+                #   "안 바뀌었다"고 외친다. 2026-12-15에 실제로 그랬고, 그걸
+                #   믿고 다시 돌리면 두 번 고치게 된다. 엔티티를 풀고 공백을
+                #   눌러서 비교한다.
+                def _norm(x: str) -> str:
+                    x = html_mod.unescape(re.sub(r"<[^>]+>", "", x))
+                    return re.sub(r"\s+", " ", x).strip()
+
+                plain = _norm(plain)
                 for e in edits:
-                    o = re.sub(r"<[^>]+>", "", e["old"])
-                    n_ = re.sub(r"<[^>]+>", "", e["new"])
+                    o = _norm(e["old"])
+                    n_ = _norm(e["new"])
                     if o in plain:
                         bad.append(f"옛 문장이 아직 보입니다: {o[:40]}...")
                     elif n_ not in plain:

@@ -170,3 +170,62 @@ def test_꼭지는_description에서_읽는다():
     src = io.open("pipeline/summarize.py", encoding="utf-8").read()
     i = src.index("def replace_card")
     assert '"segments"' not in src[i:]
+
+
+# ── 출처가 본문을 뒷받침하는가 ────────────────────────────────────
+#
+# 2026-12-15, 교체 패스가 처음 뽑은 카드(수입물가 -4.1%)에 **반도체 수출
+# 기사**가 출처로 달렸다. 주소는 멀쩡했고 200도 떴다. 주소 꼴만 보던 검사는
+# 그대로 통과시켰다. 발행 직전에 사람이 기사를 열어보고서야 알았다.
+#
+# 실측: 진짜 출처 세 곳(한국경제·디지털타임스·서울파이낸스)은 카드 숫자
+# 4.1·151.04·4.3·17.0을 담고 있었고, 무관한 기사는 하나도 없었다.
+
+CARD_N = {"title": "🛢️ 수입물가 두 달째 내렸다", "body": ["x"], "why_for_workers": "x",
+          "key_numbers": [{"label": "수입물가", "value": "-4.1%"},
+                          {"label": "지수", "value": "151.04"}],
+          "sources": [{"name": "한국경제", "url": "https://www.hankyung.com/a"}]}
+
+
+def _page(monkeypatch, text):
+    monkeypatch.setattr(R, "_page_text", lambda u: text() if callable(text) else text)
+
+
+def test_출처가_숫자를_담고_있으면_통과(monkeypatch):
+    _page(monkeypatch, "한국은행 11월 수입물가지수는 151.04로 " + "본문 " * 200)
+    assert R._source_backs_card(CARD_N) == ""
+
+
+def test_엉뚱한_기사면_버린다(monkeypatch):
+    """그날 실제로 달렸던 반도체 수출 기사 자리."""
+    _page(monkeypatch, "반도체 수출이 절반을 넘었다 " + "본문 " * 200)
+    assert "하나도 없다" in R._source_backs_card(CARD_N)
+
+
+def test_못_읽으면_벌하지_않는다(monkeypatch):
+    """언론사는 봇을 막는 곳이 많다. 못 읽었다고 멀쩡한 카드를 버리면
+    그날 지면이 한 장 빈다. 거짓 경고보다 거짓 폐기가 비싸다."""
+    def boom(u): raise RuntimeError("403")
+    monkeypatch.setattr(R, "_page_text", boom)
+    assert R._source_backs_card(CARD_N) == ""
+
+
+def test_본문이_짧으면_판단하지_않는다(monkeypatch):
+    """JS로 본문을 그리는 사이트는 껍데기만 온다."""
+    _page(monkeypatch, "로딩 중")
+    assert R._source_backs_card(CARD_N) == ""
+
+
+def test_숫자가_없으면_판단하지_않는다(monkeypatch):
+    _page(monkeypatch, "아무 말 " * 300)
+    assert R._source_backs_card({"key_numbers": [], "sources": CARD_N["sources"]}) == ""
+
+
+def test_짧은_수는_안_센다():
+    """'5%'는 아무 기사에나 있다. 세 자리 이상만 근거로 쓴다."""
+    assert R._SRC_MIN_DIGITS == 3
+
+
+def test_교체_때_출처까지_본다():
+    import inspect
+    assert "_source_backs_card" in inspect.getsource(R._swap_copied_cards)
