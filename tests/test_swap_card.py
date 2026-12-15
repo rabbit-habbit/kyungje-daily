@@ -104,3 +104,69 @@ def test_링크를_열어보지는_않는다():
     기사를 버린다. 형식만 본다."""
     assert R._looks_made_up(
         _card("x", sources=[{"name": "연합", "url": "https://www.yna.co.kr/a"}])) == ""
+
+
+# ── 손경제 꼭지는 오늘 + 어제까지만 ──────────────────────────────────
+#
+# 2026-12-15 대표님: "너무 옛날 손경제는 하면 안 되지. 당일에 버린 거
+# 아니면 전날 버린 것까지는 괜찮을 것 같은데 그 이상 뒤로 가면 안 될 것
+# 같아."
+#
+# 프롬프트로 막지 않고 코드가 안 넘긴다. 넘겨놓고 "쓰지 마세요"라고 적으면
+# 언젠가 쓴다. 안 보내면 못 쓴다.
+
+class _Ep:
+    def __init__(self, title, pub, guid):
+        self.title, self.pub_date, self.guid = title, pub, guid
+        self.description = f"{title} 꼭지 내용"
+        self.description_html = ""
+        self.audio_url = None
+        self.source_feed = ""
+        self.fetched_at = ""
+
+
+def _feed(monkeypatch, eps):
+    monkeypatch.setattr(R.fetch_rss, "fetch_recent_episodes", lambda n=5: eps)
+
+
+def test_어제_방송분까지_넘긴다(monkeypatch):
+    _feed(monkeypatch, [
+        _Ep("12/15 방송", "Tue, 15 Dec 2026 01:00:00 +0900", "g15"),
+        _Ep("12/14 방송", "Mon, 14 Dec 2026 01:00:00 +0900", "g14"),
+    ])
+    out = R._episodes_for_swap({"guid": "g15", "description": "오늘 꼭지"}, "2026-12-15")
+    assert [lb for lb, _ in out] == ["오늘", "어제"]
+    assert out[1][1]["title"] == "12/14 방송"
+
+
+def test_그저께_이전은_안_넘긴다(monkeypatch):
+    """사흘 전 방송을 오늘 카드로 내면 그건 뉴스가 아니다."""
+    _feed(monkeypatch, [
+        _Ep("12/15 방송", "Tue, 15 Dec 2026 01:00:00 +0900", "g15"),
+        _Ep("12/11 방송", "Fri, 11 Dec 2026 01:00:00 +0900", "g11"),
+    ])
+    out = R._episodes_for_swap({"guid": "g15", "description": "오늘 꼭지"}, "2026-12-15")
+    assert [lb for lb, _ in out] == ["오늘"]
+
+
+def test_어제_것을_못_가져와도_발행은_간다(monkeypatch):
+    def boom(n=5): raise RuntimeError("RSS 죽음")
+    monkeypatch.setattr(R.fetch_rss, "fetch_recent_episodes", boom)
+    out = R._episodes_for_swap({"guid": "g15", "description": "오늘 꼭지"}, "2026-12-15")
+    assert [lb for lb, _ in out] == ["오늘"]
+
+
+def test_프롬프트도_오래된_건_막는다():
+    """코드가 1차 방어, 프롬프트가 2차다. 모델이 기억으로 끌어올 수 있다."""
+    import io
+    src = io.open("pipeline/summarize.py", encoding="utf-8").read()
+    assert "그저께 이전 방송은 애초에" in src
+    assert "기억나는 것을 끌어오지 마세요" in src
+
+
+def test_꼭지는_description에서_읽는다():
+    """Episode에 segments 같은 구조는 없다. 처음엔 그걸 찾다가 늘 빈손이었다."""
+    import io
+    src = io.open("pipeline/summarize.py", encoding="utf-8").read()
+    i = src.index("def replace_card")
+    assert '"segments"' not in src[i:]

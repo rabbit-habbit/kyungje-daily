@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -1199,6 +1199,42 @@ def _looks_made_up(card: dict) -> str:
     return ""
 
 
+def _episodes_for_swap(episode: dict, date_str: str) -> list:
+    """교체에 쓸 손경제 꼭지: **오늘 + 어제 방송분만.**
+
+    2026-12-15 대표님: "너무 옛날 손경제는 하면 안 되지. 당일에 버린 거
+    아니면 전날 버린 것까지는 괜찮을 것 같은데 그 이상 뒤로 가면 안 될 것
+    같아." 사흘 전 방송을 오늘 카드로 내면 그건 뉴스가 아니다.
+
+    프롬프트로 막지 않고 **여기서 안 넘긴다.** 넘겨놓고 "쓰지 마세요"라고
+    적으면 언젠가 쓴다. 안 보내면 못 쓴다.
+
+    어제 방송분을 못 가져와도 발행은 멈추지 않는다. 오늘 것만으로 간다.
+    """
+    out = [("오늘", episode)]
+    try:
+        from email.utils import parsedate_to_datetime
+        today = datetime.strptime(date_str, "%Y-%m-%d").date()
+        for ep in fetch_rss.fetch_recent_episodes(n=4):
+            # dataclass가 아니어도 읽는다. asdict는 dataclass가 아니면 예외를
+            # 던지는데, 그 예외가 아래 except로 빨려들어가 "어제 것 없음"으로
+            # 조용히 끝난다. fetch_rss의 반환형이 바뀌는 날 그렇게 죽는다.
+            d = asdict(ep) if is_dataclass(ep) else dict(vars(ep))
+            if d.get("guid") and d.get("guid") == episode.get("guid"):
+                continue
+            try:
+                day = parsedate_to_datetime(str(d.get("pub_date") or "")).astimezone(KST).date()
+            except Exception:  # noqa: BLE001
+                continue
+            if (today - day).days == 1:
+                out.append(("어제", d))
+                logger.info("교체 후보에 어제 손경제도 넣는다: %s", str(d.get("title") or "")[:50])
+                break
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("어제 손경제를 못 가져왔다 (%s) - 오늘 것만 쓴다", str(exc)[:80])
+    return out
+
+
 def _swap_copied_cards(
     report_data: dict,
     prev_news: list,
@@ -1230,6 +1266,8 @@ def _swap_copied_cards(
         return
 
     before_overlap = len(_safe(lambda: _lint_card_overlap(report_data), [], "교체 전 겹침"))
+    # 바꿀 게 있을 때만 어제 방송분을 가져온다. 매일 부르면 쓸데없는 호출이다.
+    episodes = _episodes_for_swap(episode, date_str)
 
     for r in targets:
         i = r.index - 1
@@ -1241,7 +1279,7 @@ def _swap_copied_cards(
 
         new_card = _safe(lambda: sm.replace_card(
             cards=cards, index=i, reason=r.msg,
-            recent_titles=prev_news, episode=episode, date_str=date_str,
+            recent_titles=prev_news, episodes=episodes, date_str=date_str,
             use_web_search=use_search,
         ), None, "카드 교체 호출")
         if not isinstance(new_card, dict):

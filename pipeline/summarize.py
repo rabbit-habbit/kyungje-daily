@@ -1674,7 +1674,7 @@ def replace_card(
     index: int,
     reason: str,
     recent_titles: list,
-    episode: dict,
+    episodes: list,
     date_str: str,
     use_web_search: bool = True,
     max_search_uses: int = 6,
@@ -1706,17 +1706,21 @@ def replace_card(
         f"  [{d}] " + " / ".join(ts) for d, ts in (recent_titles or [])
     ) or "  (없음)"
 
-    # 손경제 꼭지 전체. 오늘 안 쓴 것이 바로 후보다.
-    segs = []
-    for seg in (episode.get("segments") or episode.get("items") or []):
-        if isinstance(seg, dict):
-            t = str(seg.get("title") or seg.get("topic") or "").strip()
-            d = str(seg.get("summary") or seg.get("body") or seg.get("desc") or "").strip()
-        else:
-            t, d = str(seg).strip(), ""
-        if t:
-            segs.append(f"  - {t}" + (f"\n      {d[:200]}" if d else ""))
-    seg_block = "\n".join(segs) or "  (목록 없음)"
+    # 손경제 꼭지. Episode에 segments 같은 구조는 없고 description 한 덩어리다
+    # (2026-12-15: 처음에 segments를 찾다가 늘 빈손으로 나왔다).
+    #
+    # ★ 오늘과 어제 방송분만 넘긴다. 2026-12-15 대표님: "너무 옛날 손경제는
+    #   하면 안 되지. 당일에 버린 거 아니면 전날 버린 것까지는 괜찮을 것
+    #   같은데 그 이상 뒤로 가면 안 될 것 같아." 그제 것은 부르는 쪽에서
+    #   아예 안 넘긴다 - 프롬프트로 막으면 새어나간다.
+    blocks = []
+    for label, ep in (episodes or []):
+        desc = str((ep or {}).get("description") or "").strip()
+        if not desc:
+            continue
+        blocks.append(f"  [{label}] {str((ep or {}).get('title') or '').strip()}\n"
+                      + "\n".join("    " + ln for ln in desc.splitlines() if ln.strip()))
+    seg_block = "\n\n".join(blocks) or "  (목록 없음)"
 
     prompt = f"""{date_str} 브리핑에서 뉴스 카드 한 장을 갈아끼웁니다.
 
@@ -1732,13 +1736,17 @@ def replace_card(
 [최근 사흘 지면 - 여기와도 겹치면 안 됩니다]
 {recent_lines}
 
-[오늘 손경제 꼭지 전체 - 오늘 안 쓴 것이 1순위 후보입니다]
+[손경제 꼭지 - 오늘·어제 방송분입니다. 지면에 안 쓴 것이 1순위 후보입니다]
 {seg_block}
 
 ## 할 일
 
-위 손경제 꼭지 중 **오늘 지면에 안 들어간 것** 가운데 우리 독자(25~45 직장인
-재테크 입문~중급)에게 닿는 게 있으면 그걸로 카드를 만드세요.
+위 손경제 꼭지 중 **아직 지면에 안 들어간 것** 가운데 우리 독자(25~45 직장인
+재테크 입문~중급)에게 닿는 게 있으면 그걸로 카드를 만드세요. 어제 방송분이라면
+어제 지면(위 '최근 사흘')에 이미 실린 것은 빼고 고르세요.
+
+여기 없는 더 오래된 손경제 꼭지는 쓰지 마세요. 그저께 이전 방송은 애초에
+넘기지 않았습니다. 기억나는 것을 끌어오지 마세요.
 
 없으면 web_search로 {date_str} 전후의 **실제 경제 기사**를 찾아 만드세요.
 
@@ -1786,7 +1794,7 @@ def replace_card(
             logger.warning("카드 교체 중 web_search 실패: %s - 손경제 꼭지로만 다시", exc)
             return replace_card(
                 cards=cards, index=index, reason=reason,
-                recent_titles=recent_titles, episode=episode, date_str=date_str,
+                recent_titles=recent_titles, episodes=episodes, date_str=date_str,
                 use_web_search=False, model=model,
             )
         logger.warning("카드 교체 호출 실패: %s - 원래 카드를 둔다", exc)
