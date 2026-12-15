@@ -1647,3 +1647,160 @@ if __name__ == "__main__":
         print(payload)
 
 
+
+
+# ──────────────────────────────────────────────────────────────────────
+# 카드 한 장만 다시 뽑기
+# ──────────────────────────────────────────────────────────────────────
+#
+# 2026-12-15, 12/14 "가계부채 비율 10년 만에 최저…반도체 덕이지 내 빚이
+# 줄어서가 아니에요"를 다음 날 "가계부채 비율 80%대…반도체 덕이지 내 빚이
+# 줄어서가 아니에요"로 다시 실었다. 그때까지 이런 지적은 경고만 띄웠다.
+# 이유는 "한 장을 버려야 고쳐지는데, 모델에게 돌려주면 없는 뉴스를 지어낸다"
+# 였다.
+#
+# 대표님이 2026-12-15에 바로잡아 주셨다: "손경제 중에 버린 아이템이나 아니면
+# 오늘 기사 검색해서 요약해주면 되잖아. 관련성 있는 경제 기사로 지어내면
+# 안 되고." 지어내는 게 문제였지 바꾸는 게 문제가 아니었다. 쥐여줄 실물이
+# 없어서 지어냈던 것이다. 손경제 꼭지 전체와 web_search를 같이 주면 된다.
+#
+# 여기서는 **뽑기만** 한다. 지어냈는지 거르는 일은 run.py가 한다
+# (출처 URL 검사 + 겹침 재검사). 모델에게 "지어내지 마세요"라고 적는 것만으로는
+# 부족하다. 그건 부탁이고, 검사는 코드가 한다.
+
+def replace_card(
+    *,
+    cards: list,
+    index: int,
+    reason: str,
+    recent_titles: list,
+    episode: dict,
+    date_str: str,
+    use_web_search: bool = True,
+    max_search_uses: int = 6,
+    model: Optional[str] = None,
+) -> Optional[dict]:
+    """재탕으로 걸린 카드 한 장을 실물 소재로 갈아끼운다.
+
+    index는 0부터. 돌려주는 것은 카드 한 장(dict)이거나 None이다.
+    None이면 바꿀 거리를 못 찾은 것이고, 부르는 쪽이 원래 카드를 그대로 둔다.
+    **못 바꾸는 것보다 지어내는 게 나쁘다.**
+    """
+    model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+    client = Anthropic()
+
+    tools = []
+    if use_web_search:
+        tools.append({
+            "type": "web_search_20250305",
+            "name": "web_search",
+            "max_uses": max_search_uses,
+        })
+
+    keep = [c for i, c in enumerate(cards) if i != index]
+    keep_lines = "\n".join(
+        f"  {i+1}. {str(c.get('title') or '')}" for i, c in enumerate(keep)
+    )
+    drop_title = str(cards[index].get("title") or "")
+    recent_lines = "\n".join(
+        f"  [{d}] " + " / ".join(ts) for d, ts in (recent_titles or [])
+    ) or "  (없음)"
+
+    # 손경제 꼭지 전체. 오늘 안 쓴 것이 바로 후보다.
+    segs = []
+    for seg in (episode.get("segments") or episode.get("items") or []):
+        if isinstance(seg, dict):
+            t = str(seg.get("title") or seg.get("topic") or "").strip()
+            d = str(seg.get("summary") or seg.get("body") or seg.get("desc") or "").strip()
+        else:
+            t, d = str(seg).strip(), ""
+        if t:
+            segs.append(f"  - {t}" + (f"\n      {d[:200]}" if d else ""))
+    seg_block = "\n".join(segs) or "  (목록 없음)"
+
+    prompt = f"""{date_str} 브리핑에서 뉴스 카드 한 장을 갈아끼웁니다.
+
+[버리는 카드]
+  {drop_title}
+
+[버리는 이유]
+  {reason}
+
+[남는 네 장 - 이것들과 겹치면 안 됩니다]
+{keep_lines}
+
+[최근 사흘 지면 - 여기와도 겹치면 안 됩니다]
+{recent_lines}
+
+[오늘 손경제 꼭지 전체 - 오늘 안 쓴 것이 1순위 후보입니다]
+{seg_block}
+
+## 할 일
+
+위 손경제 꼭지 중 **오늘 지면에 안 들어간 것** 가운데 우리 독자(25~45 직장인
+재테크 입문~중급)에게 닿는 게 있으면 그걸로 카드를 만드세요.
+
+없으면 web_search로 {date_str} 전후의 **실제 경제 기사**를 찾아 만드세요.
+
+## 절대 규칙
+
+1. **지어내지 마세요.** 기사를 못 찾으면 카드를 만들지 말고 아래 '포기' 형식으로
+   답하세요. 빈손으로 돌아오는 것은 괜찮습니다. 없는 뉴스를 쓰는 것은 안 됩니다.
+2. **sources의 url은 web_search 결과에 실제로 있던 URL만** 씁니다. 손경제 꼭지로
+   만들었다면 sources를 빈 배열로 두세요. 그럴듯한 주소를 만들어 적지 마세요.
+3. 통과 기준 하나입니다 - 읽는 사람의 돈이나 일에 대해 뭔가 달라지는가.
+   닿는 데 여러 단계를 건너야 하는 건 '멀다'가 아니라 '해당 없음'입니다.
+4. 위 네 장, 최근 사흘 지면과 **사건이 겹치면 안 됩니다.** 제목 문장을 비슷하게
+   쓰는 것도 안 됩니다.
+
+## 응답 형식 (JSON만, 다른 말 금지)
+
+찾았으면:
+{{"found": true, "card": {{
+  "title": "이모지 1개 + 제목",
+  "body": ["문단1", "문단2"],
+  "key_numbers": [{{"label": "...", "value": "...", "direction": "up|down|flat"}}],
+  "why_for_workers": "직장인이 알아야 하는 이유",
+  "sources": [{{"name": "매체명", "url": "실제 URL"}}]
+}}}}
+
+못 찾았으면:
+{{"found": false, "why": "한 줄로 이유"}}
+"""
+
+    kwargs = {
+        "model": model,
+        "max_tokens": 4000,
+        "system": _build_system_prompt(bool(tools)),
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if tools:
+        kwargs["tools"] = tools
+
+    logger.info("카드 교체 호출: %d번 자리, web_search=%s", index + 1, use_web_search)
+    try:
+        resp = client.messages.create(**kwargs)
+    except Exception as exc:  # noqa: BLE001
+        if use_web_search:
+            # 발행은 멈추지 않는다 (8/19 방침). 손경제 꼭지만으로 한 번 더.
+            logger.warning("카드 교체 중 web_search 실패: %s - 손경제 꼭지로만 다시", exc)
+            return replace_card(
+                cards=cards, index=index, reason=reason,
+                recent_titles=recent_titles, episode=episode, date_str=date_str,
+                use_web_search=False, model=model,
+            )
+        logger.warning("카드 교체 호출 실패: %s - 원래 카드를 둔다", exc)
+        return None
+
+    try:
+        data = _extract_json(_collect_response_text(resp))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("카드 교체 응답을 못 읽었다: %s - 원래 카드를 둔다", exc)
+        return None
+
+    if not data.get("found"):
+        logger.warning("바꿀 거리를 못 찾았다: %s", str(data.get("why") or "")[:120])
+        return None
+
+    card = data.get("card")
+    return card if isinstance(card, dict) else None

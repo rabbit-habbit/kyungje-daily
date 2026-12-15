@@ -24,6 +24,7 @@ from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from dotenv import load_dotenv
 
@@ -1071,11 +1072,18 @@ _CROSS_DAY_EXEMPT_TERMS = 3
 _CROSS_DAY_COPIED_TERMS = 4
 
 
-def _lint_repeat_across_days(
+class _Repeat(NamedTuple):
+    """재탕 지적 하나. index는 1부터(사람이 읽는 번호)."""
+    index: int
+    kind: str      # copied(제목 복붙) · third(사흘째) · second(이틀째)
+    msg: str
+
+
+def _repeat_findings(
     report_data: dict,
     prev_news: list,
     due_items: list[dict] | None = None,
-) -> list[str]:
+) -> list[_Repeat]:
     """어제·그제 실은 사건이 오늘 또 실렸는지 본다.
 
     2026-12-03 대표님: "2번 카드는 어제랑 겹쳐". 12/9 FOMC가 12/1 "인상 유력"
@@ -1088,8 +1096,12 @@ def _lint_repeat_across_days(
     상한으로 바꾸고(이틀 연속이면 사흘째는 싣지 않는다) 여기서 센다.
 
     `_lint_card_overlap`(하루 안에서의 겹침)과 짝이고, 똑같이 교열에 넣지
-    않는다. 한 장을 버려야 고쳐지는 지적이라 모델에게 돌려주면 없는 뉴스를
-    지어낸다.
+    않는다. 한 장을 버려야 고쳐지는 지적이라 교열은 손댈 수 없다.
+
+    kind가 "copied"인 것은 **자동으로 갈아끼운다**(2026-12-15 대표님 지시).
+    예전에는 전부 경고로 뒀는데, 이유가 "모델에게 돌려주면 없는 뉴스를
+    지어낸다"였다. 지어낸 까닭은 쥐여줄 실물이 없어서였다. 손경제 꼭지 전체와
+    web_search를 같이 주면 지어낼 이유가 없다. 거르는 일은 코드가 한다.
     """
     cards = [c for c in (report_data.get("news_cards") or []) if isinstance(c, dict)]
     if not cards or not prev_news:
@@ -1129,17 +1141,139 @@ def _lint_repeat_across_days(
         words = "·".join(sorted(hits[0][1]))
         worst = max(len(w) for _, w in hits)
         if worst >= _CROSS_DAY_COPIED_TERMS:
-            out.append(f"뉴스{i} - {days} 제목을 고쳐 쓴 것이다 ({words}). "
-                       f"낱말 {worst}개가 겹친다. 새 카드가 아니다")
+            out.append(_Repeat(
+                i, "copied", f"{days} 제목을 고쳐 쓴 것이다 ({words}). "
+                             f"낱말 {worst}개가 겹친다. 새 카드가 아니다"))
             continue
 
         if len(hits) >= 2:
-            out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
-                       f"사흘 연속이다. 오늘은 자리를 내준다")
+            out.append(_Repeat(
+                i, "third", f"{days}에도 같은 사건이었다 ({words}). "
+                            f"사흘 연속이다. 오늘은 자리를 내준다"))
         else:
-            out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
-                       f"내일은 싣지 않는다")
+            out.append(_Repeat(
+                i, "second", f"{days}에도 같은 사건이었다 ({words}). "
+                             f"내일은 싣지 않는다"))
     return out
+
+
+def _lint_repeat_across_days(
+    report_data: dict,
+    prev_news: list,
+    due_items: list[dict] | None = None,
+) -> list[str]:
+    """위 결과를 사람이 읽는 줄로. 부르는 쪽 대부분은 이것만 쓴다."""
+    return [f"뉴스{r.index} - {r.msg}"
+            for r in _repeat_findings(report_data, prev_news, due_items)]
+
+
+# 하루에 바꾸는 카드 수 상한. 두 장을 넘겨 바꿔야 할 지면이면 그건 재탕이
+# 아니라 생성이 통째로 잘못된 것이라, 조용히 더 고치는 쪽이 더 위험하다.
+_SWAP_MAX = 2
+
+_URL_OK = re.compile(r"^https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$)")
+
+
+def _looks_made_up(card: dict) -> str:
+    """지어낸 카드인지 본다. 통과면 빈 문자열, 아니면 버리는 이유.
+
+    링크를 **열어보지는 않는다.** 언론사는 봇을 403으로 막는 곳이 많아,
+    열어보기로 거르면 멀쩡한 기사를 버리게 된다. 형식만 본다.
+    """
+    if not str(card.get("title") or "").strip():
+        return "제목이 없다"
+    body = card.get("body")
+    if not isinstance(body, list) or not any(str(b).strip() for b in body):
+        return "본문이 없다"
+    if not str(card.get("why_for_workers") or "").strip():
+        return "why가 없다"
+    srcs = card.get("sources")
+    if srcs is None:
+        return ""
+    if not isinstance(srcs, list):
+        return "sources 형식이 틀렸다"
+    for sc in srcs:
+        url = str((sc or {}).get("url") or "") if isinstance(sc, dict) else ""
+        if url and not _URL_OK.match(url):
+            return f"출처 주소가 주소 꼴이 아니다 ({url[:40]})"
+    return ""
+
+
+def _swap_copied_cards(
+    report_data: dict,
+    prev_news: list,
+    due_items: list[dict] | None,
+    episode: dict,
+    date_str: str,
+    use_search: bool = True,
+) -> None:
+    """어제 제목을 고쳐 쓴 카드를 실물 소재로 갈아끼운다.
+
+    2026-12-15 대표님: "이 경고가 뜨면 내 허락 없이 카드를 바꿔야 되는 것
+    같은데? 손경제 중에 버린 아이템이나 아니면 오늘 기사 검색해서 요약해주면
+    되잖아. 관련성 있는 경제 기사로 지어내면 안 되고."
+
+    그 전까지 이 지적은 경고만 띄웠다. 이유가 "모델에게 돌려주면 없는 뉴스를
+    지어낸다"였는데, 지어낸 까닭은 쥐여줄 실물이 없어서였다. 손경제 꼭지
+    전체와 web_search를 같이 주면 지어낼 이유가 없다.
+
+    **지어냈는지는 코드가 본다.** 프롬프트의 "지어내지 마세요"는 부탁이다.
+    바꾼 카드가 검사를 통과 못 하면 원래 카드를 그대로 둔다 -
+    **못 바꾸는 것보다 지어내는 게 나쁘다.**
+    """
+    cards = report_data.get("news_cards")
+    if not isinstance(cards, list) or not cards:
+        return
+    targets = [r for r in _repeat_findings(report_data, prev_news, due_items)
+               if r.kind == "copied"][:_SWAP_MAX]
+    if not targets:
+        return
+
+    before_overlap = len(_safe(lambda: _lint_card_overlap(report_data), [], "교체 전 겹침"))
+
+    for r in targets:
+        i = r.index - 1
+        if not (0 <= i < len(cards)):
+            continue
+        old_title = str(cards[i].get("title") or "")
+        logger.warning("재탕 카드를 갈아끼운다 - 뉴스%d: %s", r.index, old_title[:60])
+        logger.warning("  사유: %s", r.msg)
+
+        new_card = _safe(lambda: sm.replace_card(
+            cards=cards, index=i, reason=r.msg,
+            recent_titles=prev_news, episode=episode, date_str=date_str,
+            use_web_search=use_search,
+        ), None, "카드 교체 호출")
+        if not isinstance(new_card, dict):
+            logger.warning("  → 바꿀 거리를 못 찾았다. 원래 카드를 그대로 둔다")
+            continue
+
+        bad = _looks_made_up(new_card)
+        if bad:
+            logger.warning("  → 지어낸 것 같아 버린다 (%s). 원래 카드를 그대로 둔다", bad)
+            continue
+
+        # 바꾼 카드가 또 재탕이면 말짱 도루묵이다.
+        probe = dict(report_data)
+        probe["news_cards"] = [new_card if j == i else c for j, c in enumerate(cards)]
+        again = [x for x in _safe(lambda: _repeat_findings(probe, prev_news, due_items),
+                                  [], "교체 후 재검사")
+                 if x.index == r.index and x.kind in ("copied", "third")]
+        if again:
+            logger.warning("  → 바꾼 카드도 재탕이다 (%s). 원래 카드를 그대로 둔다", again[0].msg[:70])
+            continue
+
+        # 남은 네 장과 겹쳐도 안 된다.
+        after_overlap = len(_safe(lambda: _lint_card_overlap(probe), [], "교체 후 겹침"))
+        if after_overlap > before_overlap:
+            logger.warning("  → 바꾼 카드가 다른 장과 겹친다. 원래 카드를 그대로 둔다")
+            continue
+
+        cards[i] = new_card
+        logger.warning("  ✓ 바꿨다 → %s", str(new_card.get("title") or "")[:60])
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=재탕 카드 교체::뉴스{r.index} "
+                  f"'{old_title[:40]}' → '{str(new_card.get('title') or '')[:40]}'", flush=True)
 
 
 def _followup_shared(title_terms: set, note: str) -> set:
@@ -1912,6 +2046,14 @@ def run(
                 logger.warning("       %s", msg)
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 print(f"::warning title={title} {len(msgs)}건::{' / '.join(msgs)}", flush=True)
+
+    # ★ 어제 제목을 고쳐 쓴 카드는 여기서 갈아끼운다. **교열보다 먼저** 한다.
+    #   뒤에 하면 새로 들어온 카드만 교열을 못 받아 혼자 거칠게 나간다.
+    _safe(lambda: _swap_copied_cards(
+        report_data,
+        sm.recent_news_titles(exclude_date=date_str),
+        fu_due, episode_dict, date_str, use_search,
+    ), None, "재탕 카드 교체")
 
     # 기계가 확실히 고칠 수 있는 것부터 고친다. 모델의 한 번뿐인 교열 기회를
     # 부호 하나에 쓰지 않기 위해서다.

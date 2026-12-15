@@ -1,0 +1,106 @@
+"""재탕 카드를 실물 소재로 갈아끼우기.
+
+2026-12-15 대표님: "이 경고가 뜨면 내 허락 없이 카드를 바꿔야 되는 것
+같은데? 손경제 중에 버린 아이템이나 아니면 오늘 기사 검색해서 요약해주면
+되잖아. 관련성 있는 경제 기사로 지어내면 안 되고."
+
+그 전까지 이 지적은 경고만 띄웠다. 이유가 "모델에게 돌려주면 없는 뉴스를
+지어낸다"였는데, 지어낸 까닭은 쥐여줄 실물이 없어서였다. 손경제 꼭지 전체와
+web_search를 같이 주면 지어낼 이유가 없다.
+
+여기서 지키는 것은 하나다 - **못 바꾸는 것보다 지어내는 게 나쁘다.**
+바꾼 카드가 검사를 통과 못 하면 원래 카드(중복인 채로)를 그대로 둔다.
+"""
+import pipeline.run as R
+
+DUP = "🏦 가계부채 비율 80%대…반도체 덕이지 내 빚이 줄어서가 아니에요"
+YDAY = "📉 가계부채 비율 10년 만에 최저…반도체 덕이지 내 빚이 줄어서가 아니에요"
+PREV = [("2026-12-14", [YDAY])]
+
+
+def _card(title, body="본문입니다.", why="이유입니다.", sources=None):
+    return {"title": title, "body": [body], "why_for_workers": why,
+            "key_numbers": [], "sources": sources if sources is not None else []}
+
+
+def _rd(*titles):
+    return {"news_cards": [_card(t) for t in titles]}
+
+
+def _patch(monkeypatch, result):
+    calls = []
+    def fake(**kw):
+        calls.append(kw)
+        return result() if callable(result) else result
+    monkeypatch.setattr(R.sm, "replace_card", fake)
+    return calls
+
+
+def _swap(rd, monkeypatch, result):
+    calls = _patch(monkeypatch, result)
+    R._swap_copied_cards(rd, PREV, None, {"segments": []}, "2026-12-15")
+    return calls
+
+
+def test_갈아끼운다(monkeypatch):
+    rd = _rd("🥬 엘니뇨 장바구니 물가", DUP)
+    new = _card("👷 정년 65세 연장, 노사 모두 반발",
+                sources=[{"name": "연합", "url": "https://www.yna.co.kr/view/AKR123"}])
+    _swap(rd, monkeypatch, new)
+    assert rd["news_cards"][1]["title"].startswith("👷")
+
+
+def test_못_찾으면_원래_카드를_둔다(monkeypatch):
+    """중복인 채로 나가는 건 나쁘지만, 지어낸 뉴스보다는 낫다."""
+    rd = _rd("🥬 엘니뇨 장바구니 물가", DUP)
+    _swap(rd, monkeypatch, None)
+    assert rd["news_cards"][1]["title"] == DUP
+
+
+def test_가짜_출처면_버린다(monkeypatch):
+    """프롬프트의 '지어내지 마세요'는 부탁이다. 검사는 코드가 한다."""
+    rd = _rd("🥬 엘니뇨 장바구니 물가", DUP)
+    fake = _card("👷 정년 65세 연장", sources=[{"name": "연합", "url": "기사-주소"}])
+    _swap(rd, monkeypatch, fake)
+    assert rd["news_cards"][1]["title"] == DUP
+
+
+def test_본문이_비면_버린다(monkeypatch):
+    rd = _rd("🥬 엘니뇨 장바구니 물가", DUP)
+    empty = {"title": "👷 정년 65세", "body": [], "why_for_workers": "x", "sources": []}
+    _swap(rd, monkeypatch, empty)
+    assert rd["news_cards"][1]["title"] == DUP
+
+
+def test_바꾼_카드도_재탕이면_버린다(monkeypatch):
+    """어제 지면을 또 베껴오면 말짱 도루묵이다."""
+    rd = _rd("🥬 엘니뇨 장바구니 물가", DUP)
+    again = _card("💰 가계부채 비율 반도체 덕이지 내 빚이 줄어서가 아니죠")
+    _swap(rd, monkeypatch, again)
+    assert rd["news_cards"][1]["title"] == DUP
+
+
+def test_이틀째_경고는_안_바꾼다(monkeypatch):
+    """낱말 2~3개는 유가·환율처럼 분야만 같은 쌍이다. 바꾸면 안 된다."""
+    rd = _rd("⛽ WTI 92달러, 사우디 감산 연장에 또 올랐어요")
+    calls = _swap(rd, monkeypatch,
+                  [("2026-09-07", ["🛢️ WTI 90달러 돌파…유가 고공행진"])])
+    assert calls == []
+
+
+def test_하루_두_장까지만(monkeypatch):
+    assert R._SWAP_MAX == 2
+
+
+def test_교열보다_먼저_부른다():
+    """뒤에 부르면 새로 들어온 카드만 교열을 못 받아 혼자 거칠게 나간다."""
+    import io
+    src = io.open("pipeline/run.py", encoding="utf-8").read()
+    assert src.index("_swap_copied_cards(") < src.index("groups = _writing_lints()")
+
+
+def test_링크를_열어보지는_않는다():
+    """언론사는 봇을 403으로 막는 곳이 많다. 열어보기로 거르면 멀쩡한
+    기사를 버린다. 형식만 본다."""
+    assert R._looks_made_up(
+        _card("x", sources=[{"name": "연합", "url": "https://www.yna.co.kr/a"}])) == ""
