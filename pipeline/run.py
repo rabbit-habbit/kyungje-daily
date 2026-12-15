@@ -1060,6 +1060,16 @@ _CROSS_DAY_MIN_TERMS = 2
 # 넘기면 되지만, 거짓 면제는 진짜 재탕을 조용히 통과시킨다.
 _CROSS_DAY_EXEMPT_TERMS = 3
 
+# 이만큼 겹치면 "같은 분야"가 아니라 **어제 제목을 고쳐 쓴 것**이다.
+# 142편(2026-05-23~12-15)을 다시 돌려 정했다. 최근 3일 대비 겹친 낱말 수는
+#   2개 164건 · 3개 53건 · 4개 16건 · 5개 3건 · 6개 1건
+# 으로, 3개와 4개 사이에서 끊긴다. 2~3개는 유가·환율·금리처럼 분야만 같은
+# 쌍이라 겹침이 아니고(그걸 겹침으로 세면 체감도 기준이 무너진다), 4개부터는
+# 20건 전부가 진짜 재탕이었다. 최고치는 2026-12-15 가계부채 카드의 6개로,
+# 앞의 숫자만 갈아끼우고 "반도체 덕이지 내 빚이 줄어서가 아니에요"를 그대로
+# 가져다 썼다. 서술어(덕이지·줄어서가)까지 겹친 게 복붙의 증거다.
+_CROSS_DAY_COPIED_TERMS = 4
+
 
 def _lint_repeat_across_days(
     report_data: dict,
@@ -1117,6 +1127,12 @@ def _lint_repeat_across_days(
             continue
         days = "·".join(d for d, _ in hits)
         words = "·".join(sorted(hits[0][1]))
+        worst = max(len(w) for _, w in hits)
+        if worst >= _CROSS_DAY_COPIED_TERMS:
+            out.append(f"뉴스{i} - {days} 제목을 고쳐 쓴 것이다 ({words}). "
+                       f"낱말 {worst}개가 겹친다. 새 카드가 아니다")
+            continue
+
         if len(hits) >= 2:
             out.append(f"뉴스{i} - {days}에도 같은 사건이었다 ({words}). "
                        f"사흘 연속이다. 오늘은 자리를 내준다")
