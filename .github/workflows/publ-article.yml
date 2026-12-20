@@ -13,6 +13,10 @@ on:
         description: '같은 제목 글이 이미 있어도 새로 등록 (기존 글은 지워주지 않음)'
         type: boolean
         default: false
+      link_only:
+        description: '아티클 등록은 건너뛰고 유료 카탈로그 연결만 (이미 등록된 날 재시도용)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,6 +75,10 @@ jobs:
             ARGS="$ARGS --force"
             echo "force=true - 중복 검사를 건너뜁니다"
           fi
+          if [ "${{ inputs.link_only }}" = "true" ]; then
+            ARGS="$ARGS --link-only"
+            echo "link_only=true - 아티클 등록 없이 유료 카탈로그 연결만"
+          fi
           python pipeline/notify_publ_article.py $ARGS
 
       - name: Upload debug artifact (on failure)
@@ -84,3 +92,18 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
           include-hidden-files: true  # .publ_images 같은 dot-prefix 폴더 업로드용
+
+      - name: Alert owner on failure (카톡 나에게 보내기)
+        # 국토부 12/19 그룹톡이 팝업에 막혀 실패했는데 18시간 동안 아무도
+        # 몰랐다. 경제도 같은 구조라 같이 붙였다 (2026-12-20).
+        if: failure()
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python pipeline/notify_kakao.py send \
+            --text "⚠️ 경제 브리핑 퍼블 아티클 단계 실패 - 아티클 등록이나 유료 카탈로그 연결이 안 됐을 수 있어요. 확인이 필요해요.
+          $RUN_URL" \
+            --url "$RUN_URL" || echo "알림 발송도 실패"

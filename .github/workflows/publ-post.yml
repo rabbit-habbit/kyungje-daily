@@ -228,3 +228,18 @@ jobs:
             .publ_session.json
           retention-days: 3
           if-no-files-found: ignore
+
+      - name: Alert owner on failure (카톡 나에게 보내기)
+        # 국토부 12/19 그룹톡이 팝업에 막혀 실패했는데 18시간 동안 아무도
+        # 몰랐다. 경제도 같은 구조라 같이 붙였다 (2026-12-20).
+        if: failure()
+        env:
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python pipeline/notify_kakao.py send \
+            --text "⚠️ 경제 브리핑 퍼블 그룹톡 실패 - 그룹톡과 아티클이 안 올라갔을 수 있어요. 확인이 필요해요.
+          $RUN_URL" \
+            --url "$RUN_URL" || echo "알림 발송도 실패"
