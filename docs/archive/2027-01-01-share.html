@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>오늘의 경제 뉴스 — 2027년 1월 1일 금요일</title>
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FFFDF5;
+    --text: #2D2A26;
+    --text-sub: #6B6560;
+    --accent: #E8820C;
+    --accent-light: #FFF4E6;
+    --blue: #3B82F6;
+    --blue-light: #EFF6FF;
+    --green: #16A34A;
+    --green-light: #F0FDF4;
+    --border: #F0E8D8;
+    --card: #FFFFFF;
+    --tag-bg: #FFF8ED;
+    --rabbit-orange: #FF6B35;
+    --rabbit-bg: #FFF8F5;
+    --yellow-warm: #FFC107;
+    --header-text: #2D2A26;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Pretendard Variable', 'Pretendard', -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 좁은 화면에서 본문 폭을 확보하려고 좌우 여백을 20px -> 14px로 줄였다
+     (2026-09-21 구독자 건의: 여백 줄이고 폭 넓히기). 데스크톱은 max-width가
+     잡고 있어 체감 차이가 거의 없다. */
+  .container { max-width: 680px; margin: 0 auto; padding: 0 14px; }
+
+  /* Header */
+  header {
+    background: linear-gradient(135deg, #FFF3D0 0%, #FFE8A3 50%, #FFD97A 100%);
+    color: var(--header-text);
+    padding: 40px 0 32px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  header::before {
+    content: '🐰';
+    position: absolute;
+    bottom: 32px;
+    right: 60px;
+    font-size: 64px;
+    opacity: 0.25;
+  }
+
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 4px;
+    background: linear-gradient(90deg, var(--yellow-warm), var(--rabbit-orange), var(--accent));
+  }
+
+  .header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+  }
+
+  .brand {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 3px;
+    color: rgba(60,45,15,0.7);
+    font-weight: 600;
+  }
+
+  .date-badge {
+    background: rgba(255,255,255,0.55);
+    border: 1px solid rgba(60,45,15,0.15);
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    color: rgba(60,45,15,0.8);
+    font-weight: 500;
+  }
+
+  .header__title, .header-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.35;
+    margin-bottom: 8px;
+    letter-spacing: -0.5px;
+    color: var(--header-text);
+  }
+
+  .header-subtitle {
+    font-size: 13px;
+    color: rgba(60,45,15,0.65);
+    font-weight: 400;
+  }
+
+  /* Market Pulse */
+  .market-pulse {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin: -20px 20px 24px;
+    position: relative;
+    z-index: 2;
+    padding: 20px 20px 16px;
+  }
+
+  .pulse-section { margin-bottom: 14px; }
+  .pulse-section:last-child { margin-bottom: 0; }
+
+  .pulse-section-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-sub);
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* 퍼블 아티클은 에디터가 <head>의 <style>을 버려서 @media가 적용되지 않는다.
+     따라서 모바일 대응을 미디어 쿼리에 의존하지 말고 기본값이 좁은 폭에서도
+     깨지지 않도록 한다. auto-fit은 컨테이너 폭에 따라 열 수가 자동으로 줄어든다
+     (360px에서 2열, 데스크톱에서 4열). 2026-09-21 구독자 제보로 수정. */
+  .pulse-row { display: grid; gap: 8px; }
+  .pulse-row-domestic { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pulse-row-global { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+
+  .pulse-item { text-align: center; }
+
+  .pulse-label {
+    font-size: 11px;
+    color: var(--text-sub);
+    margin-bottom: 4px;
+    font-weight: 400;
+  }
+
+  .pulse-value {
+    font-family: 'DM Sans', 'Pretendard Variable', sans-serif;
+    font-size: 15px;
+    white-space: nowrap;   /* 숫자가 "1,382.5 / 8" 처럼 중간에서 끊기지 않게 */
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .pulse-change {
+    font-size: 11px;
+    font-weight: 500;
+    margin-top: 2px;
+  }
+
+  .up { color: #E55C20; }
+  .down { color: #3B82F6; }
+
+  /* Section */
+  .section { margin-bottom: 28px; }
+  .section-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--text-sub);
+    font-weight: 500;
+    margin-bottom: 16px;
+    padding-left: 2px;
+  }
+
+  /* News Card */
+  .news-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+    transition: box-shadow 0.2s;
+  }
+  .news-card:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+
+  .news-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    background: var(--accent);
+    color: white;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+
+  .news-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.5;
+    margin-bottom: 12px;
+    letter-spacing: -0.3px;
+  }
+
+  .news-body {
+    font-size: 14px;
+    color: var(--text-sub);
+    line-height: 1.8;
+    margin-bottom: 16px;
+  }
+  .news-body p { margin-bottom: 10px; }
+
+  .data-box {
+    background: var(--tag-bg);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 12px 0;
+  }
+  .data-box-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-sub);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+  .data-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(0,0,0,0.04);
+  }
+  .data-row:last-child { border-bottom: none; }
+  .data-label { color: var(--text-sub); }
+  .data-value { font-weight: 700; }
+
+  /* Tags (full 모드만 사용) */
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-weight: 500;
+    margin-right: 6px;
+    margin-bottom: 4px;
+  }
+  .tag-red { background: var(--accent-light); color: var(--accent); }
+  .tag-blue { background: var(--blue-light); color: var(--blue); }
+  .tag-green { background: var(--green-light); color: var(--green); }
+
+  /* Why Box (share 모드 - 직장인이 알아야 하는 이유) */
+  .why-box {
+    background: #FFF9E6;
+    border-left: 3px solid #FFD43B;
+    border-radius: 0 8px 8px 0;
+    padding: 14px 16px;
+    margin: 14px 0 12px;
+  }
+  .why-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #D4940C;
+    margin-bottom: 6px;
+  }
+  .why-text {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  /* Source Link */
+  .source-link {
+    font-size: 12px;
+    color: var(--text-sub);
+    margin-top: 8px;
+  }
+  .source-link a {
+    color: var(--blue);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .source-link a:hover { text-decoration: underline; }
+
+
+  /* 상품 블록 - 사다리 (share 모드, 기초 다지기 뒤) */
+  .ladder {
+    border-top: 1px solid #E5DECF;
+    border-bottom: 1px solid #E5DECF;
+    padding: 6px 0;
+    margin: 18px 0;
+  }
+  .ladder-row {
+    display: flex;
+    gap: 13px;
+    align-items: center;
+    text-decoration: none;
+    color: inherit;
+    padding: 13px 2px;
+    border-bottom: 1px dashed #EAE2D2;
+  }
+  .ladder-row:last-child { border-bottom: 0; }
+  .ladder-thumb {
+    width: 92px; height: 92px; flex: 0 0 92px;
+    border-radius: 8px; overflow: hidden; background: #EFE9DC;
+  }
+  .ladder-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* 책 표지는 세로로 길다. 정사각 칸에 넣으면 위아래가 잘려
+     베스트셀러 딱지까지 날아간다. 표지 비율대로 칸을 준다. */
+  .ladder-thumb.is-book { width: 70px; flex: 0 0 70px; height: 94px; }
+  .ladder-text { min-width: 0; }
+  .ladder-title { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; }
+  .ladder-desc { font-size: 12.5px; color: var(--text-sub); line-height: 1.65; }
+  .ladder-cta { font-size: 12.5px; color: var(--blue); font-weight: 600; margin-top: 5px; display: inline-block; }
+  .coupon-line {
+    display: inline-block; margin-top: 6px; padding: 3px 9px;
+    background: #FFF1B8; border-radius: 20px;
+    font-size: 11.5px; font-weight: 600; color: #7A5E00;
+  }
+  .coupon-box {
+    margin-top: 10px; padding: 10px 12px;
+    background: #FFF9E0; border: 1px dashed #E8C84A; border-radius: 9px;
+  }
+  .coupon-head { font-size: 12px; font-weight: 700; color: #7A5E00; }
+  .coupon-code {
+    display: inline-block; margin-left: 6px; padding: 2px 9px;
+    background: #fff; border: 1px solid #E8C84A; border-radius: 5px;
+    font-size: 12.5px; font-weight: 700; color: #2D2A26;
+  }
+  .coupon-note { font-size: 11px; color: #8A7A4A; margin-top: 5px; }
+
+  /* 상품 블록 - 기사에 이어 붙는 트리거 */
+  .trigbox {
+    margin: -12px 0 12px;
+    padding: 14px 16px;
+    background: #FBF7EE;
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 12px 12px;
+  }
+  .trigbox-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 11px; }
+  .trigbox-thumb {
+    width: 60px; height: 60px; flex: 0 0 60px;
+    border-radius: 8px; overflow: hidden; background: #EFE9DC;
+  }
+  .trigbox-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .trigbox-name { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+  .trigbox-intro { font-size: 12px; color: var(--text-sub); line-height: 1.6; }
+  .trigbox-text { font-size: 12.5px; line-height: 1.75; white-space: pre-line; }
+  .trigbox-facts {
+    margin-top: 10px; padding-top: 9px; border-top: 1px dashed #E5DCC8;
+    font-size: 11.5px; color: var(--text-sub); line-height: 1.7;
+  }
+  .trigbox-cta {
+    display: inline-block; margin-top: 11px;
+    font-size: 12.5px; font-weight: 700; color: var(--blue); text-decoration: none;
+  }
+  .news-card.trigjoin {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  /* Insight Box (share 모드 - 오늘의 한줄 인사이트) */
+  .insight-box {
+    background: linear-gradient(135deg, #FFF8ED 0%, #FFF3D8 100%);
+    border: 1px solid #F0E0C0;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  .insight-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .insight-icon { font-size: 20px; }
+  .insight-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .insight-body {
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--text);
+  }
+
+  /* Explainer Box (전 모드 - 경제 기초 다지기 / 친절한 경제) */
+  .explainer {
+    background: var(--blue-light);
+    border: 1px solid rgba(37,99,235,0.15);
+    border-radius: 12px;
+    /* 좁은 화면에서는 좌우 여백을 줄여 표에 폭을 내준다 (390px에서 약 17px). */
+    padding: clamp(15px, 4.5vw, 24px);
+    margin-bottom: 16px;
+  }
+  .explainer-badge {
+    display: inline-block;
+    background: var(--blue);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+  .explainer-title {
+    font-family: 'Pretendard Variable', sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    letter-spacing: -0.3px;
+  }
+  .explainer-body {
+    font-size: 14px;
+    color: var(--text-sub);
+    line-height: 1.8;
+  }
+
+  /* 개념 정리 안에 들어가는 표.
+     모델이 표에 inline style을 붙이는 날과 안 붙이는 날이 섞여서, 안 붙인 날은
+     브라우저 기본값으로 떨어져 모바일에서 열이 눌렸다. 여기를 기본값으로 삼고
+     렌더 단계에서 모델이 붙인 style은 걷어낸다 (render_report.strip_table_styles).
+
+     핵심은 word-break:keep-all이다. 기본값(break-word)이면 "국가채무"가
+     "국가채 / 무"로 쪼개지면서 열이 한없이 좁아진다. keep-all이면 낱말이
+     최소 폭을 버텨줘서 브라우저가 그 열에 폭을 내준다.
+     @media에 기대지 않는다 — 퍼블 아티클은 <head>를 버린다.
+     2026-11-30 대표님 제보로 추가. */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0 4px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  th, td {
+    padding: 9px 8px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid rgba(60,45,15,0.12);
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  th {
+    font-weight: 700;
+    color: var(--text);
+    background: rgba(255,255,255,0.5);
+    border-bottom: 2px solid rgba(60,45,15,0.18);
+  }
+  th:first-child, td:first-child { padding-left: 2px; }
+  th:last-child, td:last-child { padding-right: 2px; }
+  tr:last-child td { border-bottom: none; }
+
+  /* Rabbit Card (full 모드 전용) */
+  .rabbit-card {
+    background: var(--rabbit-bg);
+    border: 2px solid var(--rabbit-orange);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 16px;
+  }
+  .rabbit-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .rabbit-icon { font-size: 24px; }
+  .rabbit-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--rabbit-orange);
+  }
+  .rabbit-idea {
+    background: white;
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 10px 0;
+    border-left: 3px solid var(--rabbit-orange);
+  }
+  .rabbit-idea-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--rabbit-orange);
+    margin-bottom: 4px;
+  }
+  .rabbit-idea-text {
+    font-size: 13px;
+    color: var(--text-sub);
+    line-height: 1.7;
+  }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 32px 0 48px;
+    color: var(--text-sub);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 20px;
+  }
+  footer .logo-text {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+  footer a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .footer-note {
+    text-align: center;
+    padding: 32px 0 48px;
+    color: var(--text-sub);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    margin-top: 20px;
+  }
+  .footer-note.share .share-brand {
+    font-weight: 700;
+    color: var(--text);
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+
+  /* Responsive */
+  @media (max-width: 480px) {
+    .header__title, .header-title { font-size: 21px; }
+    .pulse-row-domestic { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .pulse-row-global { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .pulse-value { font-size: 14px; }
+    .pulse-label { font-size: 10px; }
+    .news-title { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="header-top">
+      <div class="brand">래빗해빛 경제 브리핑</div>
+      <div class="date-badge">2027년 1월 1일 금요일</div>
+    </div>
+    <h1 class="header__title">오늘의 경제 뉴스</h1>
+    <div class="header-subtitle">햇님이들을 위한 오늘의 경제 한 입 🌞</div>
+  </div>
+</header>
+
+<div class="container">
+
+  <div class="market-pulse">
+    <div style="text-align:center; margin-bottom:14px;">
+      <span style="display:inline-block; background:linear-gradient(135deg, var(--yellow-warm), var(--rabbit-orange)); color:white; font-size:13px; font-weight:700; padding:6px 18px; border-radius:20px; letter-spacing:0.5px;">📊 오늘의 경제지표 한눈에 보기!</span>
+    </div>
+    <div class="pulse-section">
+      <div class="pulse-section-label">🇰🇷 국내</div>
+      <div class="pulse-row pulse-row-domestic">
+        <div class="pulse-item">
+          <div class="pulse-label">환율 (KRW/USD)</div>
+          <div class="pulse-value down">1,333.00</div>
+          <div class="pulse-change down">▼ 3.50 (-0.26%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">코스피</div>
+          <div class="pulse-value down">5,177.80</div>
+          <div class="pulse-change down">▼ 60.64 (-1.16%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">국고채 10년</div>
+          <div class="pulse-value down">3.68%</div>
+          <div class="pulse-change down">▼ 0.010%p</div>
+        </div>
+      </div>
+    </div>
+    <div class="pulse-section">
+      <div class="pulse-section-label">🌍 글로벌</div>
+      <div class="pulse-row pulse-row-global">
+        <div class="pulse-item">
+          <div class="pulse-label">S&P 500</div>
+          <div class="pulse-value down">7,265.61</div>
+          <div class="pulse-change down">▼ 65.83 (-0.90%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">다우</div>
+          <div class="pulse-value down">49,520.78</div>
+          <div class="pulse-change down">▼ 441.73 (-0.88%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">WTI</div>
+          <div class="pulse-value up">$80.64</div>
+          <div class="pulse-change up">▲ $4.28 (+5.61%)</div>
+        </div>
+        <div class="pulse-item">
+          <div class="pulse-label">금/g</div>
+          <div class="pulse-value up">153,809원</div>
+          <div class="pulse-change up">▲ 1,972원 (+1.30%)</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border); text-align:center; font-size:12px; color:var(--text-sub); line-height:1.8;">
+      <div>📌 기준금리 — 🇰🇷 한국 <strong style="color:var(--text); font-size:13px;">3.25%</strong> | 🇺🇸 미국 <strong style="color:var(--text); font-size:13px;">4.75%</strong> <span style="opacity:0.5;">(한미 금리차 -1.50%p)</span></div>
+      <div style="margin-top:8px; font-size:11px;">
+        <div>🔮 전망 — 🇰🇷 <span style="color:#E55C20; font-weight:600;">1/14 금통위 추가 인상 유력, 점도표 21개 중 15개 3.25% 초과 (3.50% 전망 우세)</span></div>
+        <div style="margin-top:4px;">🇺🇸 <span style="color:#3B82F6; font-weight:600;">1/26~27 FOMC 25bp 인상 유력, 시장 인상 확률 85%</span></div>
+      </div>
+    </div>
+  </div>
+
+
+  <div class="section">
+    <div class="section-label">📰 오늘의 주요 경제뉴스</div>
+    <div class="news-card">
+      <div class="news-num">1</div>
+      <h2 class="news-title">🏆 한국 수출 첫 1조1,931억달러…반도체가 절반 채웠어요</h2>
+      <div class="news-body">
+<p>2026년 연간 수출이 1조1,931억달러로 역대 최대를 기록했습니다. 1년 전보다 68.2% 늘었고, 1조달러를 처음 넘어선 데 이어 1조1,000억달러 벽도 넘었어요. 12월 한 달 수출만 1,413억달러로 월간 기준 역대 최고치를 새로 썼는데, 연간 무역수지도 4,048억달러 흑자를 냈습니다!</p><p>수출을 이끈 건 단연 반도체예요. 12월 반도체 수출은 745억달러로 월간 기준 처음 700억달러를 돌파했는데, 전체 수출의 절반 가까이를 혼자 채운 셈입니다.</p><p>다만 '반도체 한 방'에 기대는 구조는 여전한 과제예요. 비반도체 산업과 내수로 회복이 번지는지가 2027년 성장 속도를 가를 변수가 될 전망입니다.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">수출 호조는 기업 실적으로 이어지고, 기업 실적은 주가와 코스피 흐름에 반영됩니다. 국내 주식이나 ETF를 갖고 계신 분이라면 수출 숫자가 1/2 첫 거래일 시장 분위기를 좌우할 수 있어요. 반면 내수와 비반도체 업종 회복이 아직 부진하다는 점은 자영업이나 소비 관련 업종에 종사하는 분들에게 체감 경기가 수치와 다를 수 있다는 뜻이기도 합니다. 1/2 코스피 첫 거래일, 수출 호재가 얼마나 반영될지 봐두세요!</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">2026년 연간 수출</span>
+          <span class="data-value up">1조1,931억달러</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">전년 대비 증가율</span>
+          <span class="data-value up">+68.2%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">12월 반도체 수출</span>
+          <span class="data-value up">745억달러 (월간 첫 700억달러 돌파)</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">연간 무역수지</span>
+          <span class="data-value up">4,048억달러 흑자</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://news.jkn.co.kr/post/1218246" target="_blank">JKN뉴스</a> · <a href="https://www.seoul.co.kr/news/economy/2027/01/01/20270101031004" target="_blank">서울신문</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">2</div>
+      <h2 class="news-title">⛽ 1/1부터 휘발유 최고가격제 해제…주유소 가격 어떻게 되나요</h2>
+      <div class="news-body">
+<p>1/1 0시부터 휘발유에 대한 최고가격제(정부가 주유소 판매 가격 상한을 정해두는 제도)가 해제됐어요. 지난해 3월 이란전쟁으로 국제유가가 급등하면서 정부가 국내 유류비 부담을 막으려고 도입했던 건데, 7개월 연속 국제유가가 내리면서 이제 상한 없이 시장 가격으로 돌아갑니다.</p><p>경유와 등유는 아직 최고가격이 유지돼요. 경유 1,713원, 등유 1,320원 상한이 당분간 그대로입니다. 생계형 소비와 난방 수요에 직결된다는 이유에서예요.</p><p>단, 12/31에 국제유가가 5% 넘게 급등했어요. 최고가격제 해제 자체는 하락 요인이지만, 유가가 다시 오르면 주유소 가격도 따라 오를 수 있습니다. 정부는 2주간 가격 특별점검을 하기로 했습니다.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">매일 차로 출퇴근하는 분이라면 주유소 가격 변동이 바로 지갑에 닿아요. 최고가격제가 풀렸으니 주유소별로 가격 차이가 다시 벌어질 수 있고, 유가 흐름에 따라 오를 수도 있습니다. 기름값은 운송비를 거쳐 물가 전반에도 영향을 줘요. 유가가 오르면 수입물가가 올라가고, 그게 소비자물가를 자극해 한은이 금리를 더 올려야 할 이유가 하나 더 생기는 구조입니다. 당분간 주유소 앱에서 가격 비교하는 습관이 도움이 될 거예요.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">경유 최고가격 (유지)</span>
+          <span class="data-value ">1,713원/L</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">등유 최고가격 (유지)</span>
+          <span class="data-value ">1,320원/L</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">WTI 12/31 급등</span>
+          <span class="data-value up">+5.6% (배럴당 80.64달러)</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://news.jkn.co.kr/post/1218015" target="_blank">JKN뉴스</a> · <a href="https://www.wowtv.co.kr/" target="_blank">한국경제TV</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">3</div>
+      <h2 class="news-title">🛢️ 트럼프 이란 재공습 검토에 WTI 5% 폭등…기름값·물가 변수</h2>
+      <div class="news-body">
+<p>12/31(현지시간) 국제유가가 5~6% 급등했어요. 미국 대통령이 이란에 대한 대규모 공습 재개를 검토한다는 보도가 나오면서, 이란 원유 공급 차질 우려가 다시 커진 거예요. 올해 2월 말부터 이어진 미국-이란 간 긴장으로 국제유가는 2026년 한 해에만 WTI 기준 약 41%, 5년 만에 최대 상승을 기록했습니다.</p><p>WTI는 12/31 기준 배럴당 80.64달러로 5.61% 올랐어요. 유가 급등은 인플레이션 우려를 자극하고, 이는 연준과 한은의 추가 금리 인상 근거로 쓰일 수 있습니다.</p><p>공습은 아직 최종 결정이 내려지지 않은 상태예요. 결정 여부에 따라 유가가 다시 출렁일 수 있어서, 연초 물가 흐름을 좌우할 변수로 남아 있어요.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">유가가 오르면 수입물가가 오르고, 그게 우리가 사는 물건값을 밀어 올려요. 물가가 오르면 한은이 금리를 더 올릴 명분이 생기고, 금리가 오르면 주담대·신용대출 이자도 따라 오릅니다. 대출이 있는 분이라면 유가 흐름이 단순히 기름값 문제가 아닌 거예요. 최종 공습 결정 여부와 그에 따른 유가 움직임을 연초에 주목해야 할 이유입니다.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">WTI (12/31 기준)</span>
+          <span class="data-value up">80.64달러/배럴</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">하루 상승폭</span>
+          <span class="data-value up">+5.61%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">브렌트유 2026 연간 상승률</span>
+          <span class="data-value up">+약 47%</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://www.fnnews.com/news/202612312306579087" target="_blank">파이낸셜뉴스</a> · <a href="https://www.hankyung.com/article/202612314221i" target="_blank">한국경제</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">4</div>
+      <h2 class="news-title">💰 1/1부터 ISA 한도 확대·생산적금융 시행…달라지는 것들</h2>
+      <div class="news-body">
+<p>1/1부터 여러 금융 제도가 동시에 바뀌었어요. ISA(개인종합자산관리계좌·가입자가 예금·펀드·ETF 등을 하나의 계좌에 담아 세금을 줄이는 통합 계좌)의 연간 납입 한도와 비과세 혜택이 확대됐고, 생산적금융 관련 제도 개편도 이날부터 적용됩니다.</p><p>K-IFRS 제1118호(기업 재무제표 작성 기준)도 1/1부터 시행되면서 상장사들의 2027년 실적 발표 방식이 달라질 수 있어요. 중국 내 배터리 설비 투자에 대한 환급 제도도 이날부터 폐지돼, 국내 배터리 기업의 중국 공장 비용 구조가 바뀝니다.</p><p>재테크를 막 시작했거나 ISA 계좌를 갖고 계신 분이라면, 1월 안에 확대된 한도를 확인해볼 타이밍이에요. 변경된 조건에 맞게 납입 계획을 점검해보는 것도 의미 있습니다.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">ISA는 연봉이 5,000만원 이하 직장인이라면 비과세 혜택이 더 커요. 예·적금이나 ETF를 ISA 안에 담으면 이자·배당 수익에 붙는 세금이 줄어드는 구조입니다. 한도가 늘었다는 건 절세 여유가 더 생겼다는 뜻이라, 재테크 입문자라면 1월에 계좌 개설 여부와 납입 계획을 같이 살펴보기 좋은 시점입니다. 중국 배터리 환급 폐지는 국내 배터리 ETF를 갖고 계신 분에게 원가 부담 확대 신호가 될 수 있어요.</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">ISA 제도 변경 시행일</span>
+          <span class="data-value ">2027년 1월 1일</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">중국 배터리 환급 폐지</span>
+          <span class="data-value down">1/1 시행</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">K-IFRS 제1118호 시행</span>
+          <span class="data-value ">1/1 시행</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://megaeconomy.co.kr/news/newsview.php?ncode=1065599401751309" target="_blank">메가경제</a>      </div>
+    </div>
+    <div class="news-card">
+      <div class="news-num">5</div>
+      <h2 class="news-title">🏦 한은 2027년도 긴축 기조 유지…1/14 금통위 추가 인상 유력</h2>
+      <div class="news-body">
+<p>한국은행이 2027년 통화신용정책 운영방향을 공개하면서 긴축 기조를 이어가겠다는 뜻을 밝혔어요. 기준금리는 12/26 인상으로 현재 연 3.25%인데, 2027년에도 물가가 2% 목표로 수렴할 때까지 추가 인상을 검토하겠다는 거예요.</p><p>주목할 건 한은의 점도표(위원들이 앞으로의 금리 경로를 예상하는 도표)입니다. 21개 점 가운데 15개가 3.25%보다 높은 곳에 찍혀 있어서, 과반 이상이 추가 인상을 예상하고 있습니다.</p><p>첫 금통위는 1/14입니다. 미국 FOMC도 1/26~27로 잡혀 있어서, 1월에만 두 나라 중앙은행 결정이 연달아 나와요. 연준의 1월 인상 확률이 85%까지 올라가 있는 상황이라, 한은도 속도를 맞출 가능성이 높습니다.</p>      </div>
+
+      <div class="why-box">
+        <div class="why-label">🔍 직장인이 알아야 하는 이유</div>
+        <div class="why-text">기준금리가 오르면 은행들이 예금·대출 금리를 따라 올려요. 주담대나 전세대출을 변동금리로 쓰고 계신 분이라면 1/14 금통위 결과가 다음 이자 갱신에 직접 영향을 줍니다. 3억 대출 기준으로 0.25%포인트 오르면 연 이자 부담이 약 75만원 늘어나는 계산이에요. 1/14 금통위와 1/26~27 FOMC 결과, 체크해두세요!</div>
+      </div>
+
+      <div class="data-box">
+        <div class="data-box-title">📊 Key Numbers</div>
+        <div class="data-row">
+          <span class="data-label">현재 기준금리 (한국)</span>
+          <span class="data-value ">연 3.25%</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">점도표 3.25% 초과 개수</span>
+          <span class="data-value up">21개 중 15개</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">1/14 한국 금통위</span>
+          <span class="data-value up">추가 인상 유력</span>
+        </div>
+        <div class="data-row">
+          <span class="data-label">미국 1월 FOMC 인상 확률</span>
+          <span class="data-value up">85%</span>
+        </div>
+      </div>
+
+      <div class="source-link">출처:
+<a href="https://supple.kr/news/cmy59szdj90xxz2y98a8e3iqd" target="_blank">한겨레(서플)</a> · <a href="https://ang25.com/pages/news/view.php?id=899" target="_blank">ANG25</a>      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">📚 경제 기초 다지기</div>
+    <div class="explainer">
+      <div class="explainer-badge">이번 편 개념 정리</div>
+      <h3 class="explainer-title">최고가격제가 뭐예요? 왜 정부가 주유소 가격을 정해줬나요?</h3>
+      <div class="explainer-body">오늘 카드에서 '휘발유 최고가격제 해제'가 나왔어요. 최고가격제(가격상한제)는 정부가 특정 품목의 판매 가격 상한을 법으로 정해두는 제도입니다. 주유소가 아무리 많이 팔고 싶어도 정부가 정한 가격 이상으로는 팔 수 없는 거죠. 원래 시장에서는 유가가 오르면 판매 가격도 따라 오르는데, 최고가격제가 있으면 그 상승분을 정유사나 주유소가 일부 흡수하게 됩니다. 소비자 입장에서는 당장 기름값 부담이 줄지만, 정유사는 손해를 보는 구조라 정부가 별도로 보전을 해주거나 기간을 정해 한시적으로만 운영해요. <table><tr><th>구분</th><th>최고가격제 적용 시</th><th>해제 후</th></tr><tr><td>주유소 가격</td><td>상한 이하로 제한</td><td>시장 가격 자유화</td></tr><tr><td>국제유가 상승 시</td><td>소비자 부담 줄어듦</td><td>바로 가격에 반영됨</td></tr><tr><td>정유사 수익</td><td>줄어들 수 있음</td><td>정상 마진 회복</td></tr></table> 이번에 휘발유는 국제유가가 7개월 연속 내려와 해제했지만, 경유·등유는 아직 유지됩니다.</div>
+    </div>
+  </div>
+
+  <div class="ladder">
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=book&s=ladder&v=c4&a=role" target="_blank" rel="noopener">
+      <div class="ladder-thumb is-book"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/book.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">잘잘잘돈</div>
+        <div class="ladder-desc">통장 세팅부터 주식, 부동산, N잡까지 순서대로 따라올 수 있게 쓴 책이 궁금하다면?</div>
+        <span class="ladder-cta">보러 가기 →</span>
+      </div>
+    </a>
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=taling&s=ladder&v=c3&a=role" target="_blank" rel="noopener">
+      <div class="ladder-thumb"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/taling.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">60일 월급테크 챌린지</div>
+        <div class="ladder-desc">벌써 8000명이 넘게 함께한 1위 챌린지!</div>
+        <span class="ladder-cta">보러 가기 →</span>
+      </div>
+    </a>
+    <a class="ladder-row" href="https://economy-proxy.rabbit-habbit.workers.dev/r?p=mf_wait3&s=ladder&v=c0&a=ask" target="_blank" rel="noopener">
+      <div class="ladder-thumb"><img src="https://economy-proxy.rabbit-habbit.workers.dev/img/moneyfreelab-2.jpg" alt=""></div>
+      <div class="ladder-text">
+        <div class="ladder-title">머니프리랩 4주 스터디</div>
+        <div class="ladder-desc">2기 절찬리 마감! 3기 열릴 때 가장 먼저 알려드릴게요💚</div>
+        <span class="ladder-cta">3기 오픈 알림 받기 →</span>
+      </div>
+    </a>
+  </div>
+
+  <div class="section">
+    <div class="section-label">💡 오늘의 한줄 인사이트</div>
+    <div class="insight-box">
+      <div class="insight-header">
+        <span class="insight-icon">🐰</span>
+        <span class="insight-title">래빗해빛이 보는 오늘의 핵심</span>
+      </div>
+      <div class="insight-body">오늘 뉴스들을 관통하는 흐름은 <strong>한국 경제의 수출은 역대 최대인데 금리 압박도 역대 수준</strong>이라는 거예요. 연간 수출 1조1,931억달러로 세계 네 번째 1조달러 국가가 됐지만, 유가가 하루 만에 5% 튀고 연준과 한은이 추가 인상을 예고하고 있습니다. 그런데 기름값 부담을 덜어주던 최고가격제는 이날 해제됐어요. 수출 숫자로 보면 역대 최고의 새해인데, 대출 이자와 주유소 가격은 동시에 올라갈 채비를 하고 있는 <strong>엇갈린 출발</strong>입니다. 1/14 금통위와 1/26~27 FOMC, 두 분기점이 1월 안에 연달아 옵니다. 같이 봐두는 게 중요해요!</div>
+    </div>
+  </div>
+
+
+  <footer>
+    <div class="logo-text">부자습관은 래빗해빛 🐰</div>
+    <p>햇님이들을 위한 오늘의 경제 한 입 🌞</p>
+    <p style="margin-top:8px;">
+      <a href="https://www.youtube.com/@rabbit._.habbit" target="_blank">유튜브</a> · 
+      <a href="https://www.instagram.com/rabbit._.habbit/" target="_blank">인스타그램</a>
+    </p>
+    <p style="margin-top:8px; opacity:0.5;">본 보고서는 경제 뉴스의 요약본이며, 투자 판단의 근거가 될 수 없습니다.</p>
+  </footer>
+
+</div>
+
+</body>
+</html>
