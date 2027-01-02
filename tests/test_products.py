@@ -5,6 +5,7 @@
 돌아가는지, 상한이 실제로 멈추는지를 시험한다.
 """
 
+import re
 import json
 import sys
 from pathlib import Path
@@ -64,7 +65,7 @@ def test_사진도_같이_돈다(monkeypatch):
     dates = [f"2026-10-{d:02d}" for d in range(1, 15)]
     monkeypatch.setattr(products, "published_dates", lambda: dates)
     imgs = [it["img"] for d in dates
-            for it in products.ladder_items(d) if it["code"] == "mf_wait3"]
+            for it in products.ladder_items(d) if it["code"] == "mf_wait4"]
     assert len(set(imgs)) == 3, "머니프리랩 사진 3종이 다 안 돈다"
 
 
@@ -385,7 +386,7 @@ def test_사다리_순서는_책_탈잉_머프랩(monkeypatch):
     """
     monkeypatch.setattr(products, "published_dates", lambda: ["2026-11-02"])
     codes = [i["code"] for i in products.ladder_items("2026-11-02")]
-    assert codes == ["book", "taling", "mf_wait3"], codes
+    assert codes == ["book", "taling", "mf_wait4"], codes
 
 
 def test_다음_기수_일정과_조건을_지어내지_않는다():
@@ -394,11 +395,11 @@ def test_다음_기수_일정과_조건을_지어내지_않는다():
     1기는 "11월 4주"·"보증금 환급"·"평생 열람"이었고 3기는 아직 아무것도
     정해지지 않았다. 확정된 것만 쓴다.
     """
-    mf = next(t for t in products.TRIGGERS if t["code"] == "mf_wait3")
+    mf = next(t for t in products.TRIGGERS if t["code"] == "mf_wait4")
     text = f"{mf['intro']} {' '.join(mf['facts'])} {mf['cta']} "
     text += " ".join(r["text"] for r in mf["rules"])
     text += " " + " ".join(
-        next(p for p in products.LADDER if p["code"] == "mf_wait3")["desc"])
+        next(p for p in products.LADDER if p["code"] == "mf_wait4")["desc"])
     for banned in ("평생 열람", "보증금", "11월", "2기 모집 중", "2기 신청", "원"):
         assert banned not in text, f"3기 문구에 확정되지 않은 '{banned}'이 들어갔다"
 
@@ -450,6 +451,10 @@ def test_추적_링크가_go_워커를_거친다():
     assert 'taling: "https://go.rabbit-habbit.workers.dev/taling?src=brief"' in js
     assert 'mf_wait3: "https://go.rabbit-habbit.workers.dev/pf?src=brief"' in js
     assert 'mf_sale3: "https://go.rabbit-habbit.workers.dev/mfl?src=brief"' in js
+    # 2027-01-02 4기·주식테크 추가.
+    assert 'mf_wait4: "https://go.rabbit-habbit.workers.dev/pf?src=brief"' in js
+    assert 'mf_sale4: "https://go.rabbit-habbit.workers.dev/mfl?src=brief"' in js
+    assert 'taling_stock: "https://go.rabbit-habbit.workers.dev/stock?src=brief"' in js
     # 지난 기수 코드는 목적지를 바꾸지 않는다. 과거 클릭의 뜻이 달라진다.
     assert 'mf_wait2: "https://pf.kakao.com/_RBZrX/friend"' in js
     assert 'mf_kakao: "https://pf.kakao.com/_RBZrX/friend"' in js
@@ -463,5 +468,55 @@ def test_기수가_다른_코드를_섞지_않는다():
     codes = {p["code"] for p in products.LADDER}
     codes |= {t["code"] for t in products.TRIGGERS}
     assert "mf_wait2" not in codes, "지난 기수 코드가 아직 걸려 있다"
-    assert "mf_sale3" not in codes, "모집 전인데 신청 페이지 코드가 걸렸다"
-    assert "mf_wait3" in codes
+    assert "mf_wait3" not in codes, "지난 기수 코드가 아직 걸려 있다"
+    assert "mf_sale4" not in codes, "모집 전인데 신청 페이지 코드가 걸렸다"
+    assert "mf_wait4" in codes
+
+
+# ── 2027-01-02 추가분 ────────────────────────────────────────────────
+
+def test_주식테크는_월급테크와_코드가_다르다():
+    """목적지부터 다른 상품이다(rabbitstock_2 vs rabbit_2). 한 코드에 담으면
+    "탈잉 30클릭"이 어느 챌린지 것인지 알 수 없다."""
+    codes = [t["code"] for t in products.TRIGGERS]
+    assert "taling" in codes and "taling_stock" in codes
+    a = next(t for t in products.TRIGGERS if t["code"] == "taling")
+    b = next(t for t in products.TRIGGERS if t["code"] == "taling_stock")
+    assert a["title"] != b["title"], "지면에서 두 챌린지가 같은 이름으로 보인다"
+
+
+def test_트리거_키워드가_상품끼리_겹치지_않는다():
+    """겹치면 한 기사에 두 상품이 동시에 걸려 점수로 갈리는데, 그 결과를
+    사람이 미리 내다볼 수 없다. 주식테크를 넣으며 생긴 제약이다."""
+    seen: dict[str, str] = {}
+    for t in products.TRIGGERS:
+        for rule in t["rules"]:
+            for kw in rule["kw"]:
+                prev = seen.get(kw)
+                assert prev is None or prev == t["code"], (
+                    f"'{kw}'가 {prev}와 {t['code']} 양쪽에 있다")
+                seen[kw] = t["code"]
+
+
+def test_주식테크_문구에_수익률과_할인율이_없다():
+    """판매 페이지에는 "누적 수익률 +815%"와 "얼리버드 79%"가 있다. 둘 다
+    유료 브리핑에 옮기지 않는다. 수익률은 투자 권유로 읽히고, 할인율은
+    페이지가 "예고없이 종료될 수 있습니다"라고 적어둔 변동값이라 어제 지면이
+    오늘 거짓이 된다."""
+    t = next(x for x in products.TRIGGERS if x["code"] == "taling_stock")
+    text = " ".join([t["intro"], t["cta"], *t["facts"],
+                     *(r["text"] for r in t["rules"])])
+    for banned in ("수익률", "815", "%", "할인", "얼리버드", "원"):
+        assert banned not in text, f"주식테크 문구에 '{banned}'이 들어갔다"
+
+
+def test_머프랩_문구에_확정되지_않은_날짜가_없다():
+    """2027-01-02 시점에 받은 4기 오픈일은 "아마도 1/16"이라 확정이 아니다.
+    날짜를 박았다가 밀리면 지난 날짜를 가리키는데, 그룹톡은 삭제도 수정도
+    안 된다."""
+    mf = next(p for p in products.LADDER if p["code"] == "mf_wait4")
+    tr = next(t for t in products.TRIGGERS if t["code"] == "mf_wait4")
+    text = " ".join([*mf["desc"], mf["cta"], tr["intro"], tr["cta"],
+                     *tr["facts"], *(r["text"] for r in tr["rules"])])
+    assert not re.search(r"\d{1,2}\s*/\s*\d{1,2}", text), "M/D 날짜가 들어갔다"
+    assert "월 " not in text and "일 오픈" not in text, "오픈일이 들어갔다"
