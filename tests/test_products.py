@@ -520,3 +520,31 @@ def test_머프랩_문구에_확정되지_않은_날짜가_없다():
                      *tr["facts"], *(r["text"] for r in tr["rules"])])
     assert not re.search(r"\d{1,2}\s*/\s*\d{1,2}", text), "M/D 날짜가 들어갔다"
     assert "월 " not in text and "일 오픈" not in text, "오픈일이 들어갔다"
+
+
+def test_탈잉_칸이_하루씩_번갈아_선다(monkeypatch):
+    """월급테크와 주식테크를 각각 한 칸씩 주면 "60일 ○○테크 챌린지"가 매일
+    나란히 떠서 한 지면에 두 상품이 겹쳐 보인다. 한 칸을 번갈아 쓴다."""
+    dates = [f"2027-01-{d:02d}" for d in range(1, 15)]
+    monkeypatch.setattr(products, "published_dates", lambda: dates)
+    rows = [[i["code"] for i in products.ladder_items(d)] for d in dates]
+    assert all(len(r) == 3 for r in rows), "칸 수가 셋이 아니다"
+    for r in rows:
+        assert not ("taling" in r and "taling_stock" in r), (
+            "두 챌린지가 같은 날 사다리에 같이 섰다")
+    slot = [r[1] for r in rows]
+    assert slot[::2] != slot[1::2], "번갈아 서지 않는다"
+    assert set(slot) == {"taling", "taling_stock"}
+
+
+def test_번갈아_서는_칸도_문구를_다_쓴다(monkeypatch):
+    """순번에 발행 횟수(n)를 그대로 쓰면 두 칸씩 건너뛰며 돌아, 풀 길이가
+    짝수인 상품은 절반의 문장이 영영 안 나온다. 그 상품이 실제로 나온
+    횟수로 세야 한다."""
+    dates = [f"2027-{m:02d}-{d:02d}" for m in (1, 2) for d in range(1, 29)]
+    monkeypatch.setattr(products, "published_dates", lambda: dates)
+    for code in ("taling", "taling_stock"):
+        pool = next(p for p in products.LADDER if p["code"] == code)["desc"]
+        seen = {i["desc"] for d in dates
+                for i in products.ladder_items(d) if i["code"] == code}
+        assert seen == set(pool), f"{code} 문구 {len(pool) - len(seen)}개가 안 나온다"
